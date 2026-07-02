@@ -9,7 +9,7 @@ reverse proxy con HTTPS desde tu subdominio.
   Internet ── 443 ──►         │  Apache (HTTPS / certbot)                          │
    reminderapp.tester.org.pe   │    └─ reverse proxy → 127.0.0.1:7002             │
                                │  ┌─ Docker ─────────────────────────────────────┐ │
-                               │  │ backend (127.0.0.1:7002 → :3000) ─► Neon      │ │
+                               │  │ backend (127.0.0.1:7002 → :3000) ─► appdb     │ │
                                │  │ backend ─► evolution:8080 (interno)           │ │
                                │  │ evolution ─► evolution_db + evolution_redis   │ │
                                │  └───────────────────────────────────────────────┘ │
@@ -17,7 +17,9 @@ reverse proxy con HTTPS desde tu subdominio.
   APK (móvil) ── HTTPS ──► https://reminderapp.tester.org.pe
 ```
 
-- El backend usa **Neon** (nube) para sus datos (users + schedules).
+- El backend usa **`appdb`** (Postgres interno del compose) para sus datos
+  (users + schedules + schedule_times). Antes esto vivía en Neon (nube); ver el
+  paso de migración más abajo.
 - **Evolution es interno**: no se expone a internet, solo el backend lo alcanza.
 - **Apache** (que ya tienes) es el único que escucha en 80/443. Docker NO usa
   Caddy ni ocupa esos puertos.
@@ -74,10 +76,16 @@ Genera los secretos y pégalos:
 ```bash
 openssl rand -hex 32   # → EVOLUTION_API_KEY
 openssl rand -hex 24   # → EVOLUTION_DB_PASSWORD
+openssl rand -hex 24   # → APP_DB_PASSWORD  (password del Postgres appdb)
 openssl rand -hex 48   # → JWT_SECRET
 ```
-Completa también `DATABASE_URL` (Neon). No hay dominios en este `.env`: el
-subdominio vive en la config de Apache (paso 6).
+Ya **no** hace falta `DATABASE_URL` de Neon: el compose la arma sola apuntando a
+`appdb`. No hay dominios en este `.env`: el subdominio vive en la config de
+Apache (paso 6).
+
+> Si vienes de una instalación previa con Neon, **antes** del paso 5 haz la
+> migración de datos (sección **5-bis**) para no perder usuarios ni
+> recordatorios.
 
 ---
 
@@ -99,9 +107,68 @@ curl http://127.0.0.1:7002/health   # → {"ok":true}
 
 ## 5. Migrar la base de datos (una sola vez)
 
+Crea el esquema (tablas `users`, `schedules`, `schedule_times` + columnas). Es
+idempotente: se puede correr varias veces.
+
 ```bash
 docker compose run --rm backend npm run migrate
 ```
+
+---
+
+## 5-bis. Migrar datos de Neon → `appdb` (solo si vienes de Neon en PROD)
+
+El VPS tenía **su propia** conexión Neon (distinta a la de desarrollo). Para no
+perder usuarios ni recordatorios, copia esos datos al Postgres interno `appdb`.
+Hazlo en una ventana de baja actividad.
+
+```bash
+cd ~/reminderapp-backend
+
+# 0) URL de Neon de PROD (la que tenías en el .env viejo). Expórtala en el MISMO
+#    terminal donde correrás los comandos (si abres otra shell, se pierde).
+export NEON_PROD_URL="postgresql://USER:PASSWORD@ep-xxxx.region.aws.neon.tech/DBNAME?sslmode=require"
+echo "$NEON_PROD_URL"   # confirma que NO sale vacío (si vacío, pg_dump cae al socket local)
+
+# 1) Detener SOLO el backend para que no escriba durante la copia.
+docker compose stop backend
+
+# 2) Dump de la Neon de PROD (solo tablas de datos, sin dueños/permisos).
+#    OJO con la versión: la imagen de pg_dump debe ser >= la de Neon, o falla con
+#    "server version mismatch". Neon suele correr Postgres 17 → usa postgres:17.
+docker run --rm postgres:17-alpine \
+  pg_dump "$NEON_PROD_URL" --no-owner --no-privileges -t users -t schedules \
+  > neon_prod_dump.sql
+
+# 3) Levantar SOLO appdb y restaurar el dump. (El restore es SQL plano, así que
+#    psql de postgres:16 del contenedor appdb lo acepta sin problema.)
+docker compose up -d appdb
+sleep 5
+cat neon_prod_dump.sql | docker compose exec -T appdb psql -U app -d reminders
+
+# 4) IMPORTANTE: reconstruye la imagen del backend ANTES de migrar. `run` NO
+#    reconstruye sola; si usas la imagen vieja (con el driver de Neon), el
+#    migrate intenta conectar a Neon y falla con "fetch failed / ECONNREFUSED :443".
+docker compose build backend
+
+# 5) Migración idempotente: crea schedule_times + columnas nuevas y genera
+#    una fila hija por cada schedule existente.
+docker compose run --rm backend npm run migrate
+
+# 6) Verificar los conteos (deben coincidir con lo que tenías en Neon).
+docker compose exec appdb psql -U app -d reminders \
+  -c "select count(*) from users; select count(*) from schedules; select count(*) from schedule_times;"
+```
+
+Luego continúa con el paso 4 (`docker compose up -d --build`) para levantar todo.
+
+**Rollback:** la Neon de prod solo se leyó (`pg_dump`), queda intacta. Si algo
+falla, vuelve al código/`.env` anteriores (`DATABASE_URL` de Neon) y
+`docker compose up -d --build`.
+
+**Post-migración:** una vez estable, da de baja / rota la credencial de Neon. A
+partir de aquí el dato de verdad es el volumen `app_pgdata` → inclúyelo en tus
+backups.
 
 ---
 
@@ -163,8 +230,10 @@ docker compose restart backend       # reiniciar
 docker compose down                  # parar (los datos persisten en volúmenes)
 ```
 
-Backups: volúmenes `evolution_pgdata` y `evolution_instances` (sesiones de
-WhatsApp). Neon tiene sus propios backups.
+Backups: volúmenes `app_pgdata` (NUESTROS datos: users + schedules +
+schedule_times), `evolution_pgdata` y `evolution_instances` (sesiones de
+WhatsApp). Ejemplo de dump de nuestros datos:
+`docker compose exec -T appdb pg_dump -U app reminders > backup_$(date +%F).sql`
 
 ---
 
@@ -187,6 +256,47 @@ Cuando `https://reminderapp.tester.org.pe/health` responda OK:
    export JAVA_HOME=/usr/local/android-studio/jbr
    ./gradlew :app:assembleRelease   # requiere keystore propio
    ```
+
+---
+
+## Troubleshooting
+
+### `evolution` en loop `Restarting` — "P1000: Authentication failed ... credentials for `evolution` are not valid"
+
+Pasa cuando el volumen `evolution_pgdata` se creó la PRIMERA vez con
+`EVOLUTION_DB_PASSWORD` vacía (warning `"EVOLUTION_DB_PASSWORD" variable is not
+set. Defaulting to a blank string`) y luego pusiste un valor en `.env`. Postgres
+NO reinicializa un volumen existente → el hash guardado no coincide con la nueva
+password.
+
+La password vieja no se recupera (Postgres solo guarda su hash, y el `.env` no
+se versiona). **No hace falta**: resetea el hash guardado para que coincida con
+el `.env` actual, sin perder datos ni re-vincular WhatsApp. El socket local del
+contenedor confía (`trust`), así que entras sin password y sobrescribes:
+
+```bash
+# Usa el MISMO valor que tengas hoy en EVOLUTION_DB_PASSWORD del .env
+docker compose exec -T evolution_db \
+  psql -U evolution -d evolution \
+  -c "ALTER USER evolution PASSWORD 'EL_VALOR_DE_EVOLUTION_DB_PASSWORD';"
+
+docker compose restart evolution
+docker compose ps evolution          # debe quedar "Up", ya no "Restarting"
+```
+
+Alternativa (destructiva): borrar el volumen `evolution_pgdata` y re-vincular
+WhatsApp desde cero: `docker compose down && docker volume rm backend_evolution_pgdata`.
+
+### `migrate` falla con "fetch failed" / `ECONNREFUSED ...:443`
+
+Estás corriendo la imagen VIEJA del backend (con el driver de Neon). `docker
+compose run` no reconstruye sola. Corre `docker compose build backend` antes de
+`docker compose run --rm backend npm run migrate`.
+
+### `pg_dump: server version mismatch`
+
+La imagen de `pg_dump` es más vieja que el servidor Neon. Usa una imagen igual o
+mayor (Neon ≈ Postgres 17 → `postgres:17-alpine`).
 
 ---
 

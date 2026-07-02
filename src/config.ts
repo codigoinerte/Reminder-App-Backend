@@ -33,8 +33,8 @@ export const JWT_AUDIENCE = 'whatsapp-scheduler-app';
 export const config = {
   port: Number(process.env.PORT ?? 3000),
 
-  // Neon Postgres (connection string). Ej:
-  // postgresql://user:pass@ep-xxx.neon.tech/dbname?sslmode=require
+  // Postgres (connection string). En docker-compose apunta al servicio `appdb`:
+  // postgresql://app:pass@appdb:5432/reminders
   databaseUrl: required('DATABASE_URL'),
 
   // Evolution API

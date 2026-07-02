@@ -5,9 +5,12 @@
 # Evolution queda INTERNO (solo accesible por el backend en la red Docker).
 #
 # Servicios:
-#   - backend          Nuestra API + scheduler (Node/tsx). Usa Neon (nube)
-#                      para SUS datos; habla con evolution por la red interna.
-#                      Publicado SOLO en localhost → Apache hace de proxy.
+#   - backend          Nuestra API + scheduler (Node/tsx). Usa `appdb` (Postgres
+#                      interno del compose) para SUS datos; habla con evolution
+#                      por la red interna. Publicado SOLO en localhost → Apache
+#                      hace de proxy.
+#   - appdb            Postgres dedicado a NUESTROS datos (users + schedules +
+#                      schedule_times). Antes esto vivía en Neon (nube).
 #   - evolution        Evolution API (WhatsApp). NO expuesto a internet.
 #                      Persiste sesiones en su propio Postgres + Redis.
 #   - evolution_db     Postgres dedicado a Evolution.
@@ -30,8 +33,8 @@ services:
       - "127.0.0.1:7002:3000"
     environment:
       PORT: "3000"
-      # Neon (la pones en .env; NO se versiona).
-      DATABASE_URL: ${DATABASE_URL}
+      # Postgres interno del compose (servicio `appdb`). La password sale de .env.
+      DATABASE_URL: postgresql://app:${APP_DB_PASSWORD}@appdb:5432/reminders
       # Evolution dentro del compose se alcanza por su nombre de servicio.
       EVOLUTION_BASE_URL: http://evolution:8080
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY}
@@ -41,6 +44,18 @@ services:
       CRON_EXPRESSION: ${CRON_EXPRESSION:-* * * * *}
     depends_on:
       - evolution
+      - appdb
+
+  appdb:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    # INTERNO: sin 'ports', solo el backend lo alcanza por la red de Docker.
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD}
+      POSTGRES_DB: reminders
+    volumes:
+      - app_pgdata:/var/lib/postgresql/data
 
   evolution:
     # Imagen mantenida (la antigua atendai/* quedó abandonada y su Baileys
@@ -106,6 +121,7 @@ services:
       - evolution_redisdata:/data
 
 volumes:
+  app_pgdata:
   evolution_instances:
   evolution_pgdata:
   evolution_redisdata:

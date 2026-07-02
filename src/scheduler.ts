@@ -1,38 +1,34 @@
 /**
- * Scheduler multi-usuario: cada minuto busca recordatorios pendientes de TODOS
- * los usuarios y envía cada uno por la instancia de Evolution de su dueño.
+ * Scheduler multi-usuario y multi-hora: cada minuto busca HORAS pendientes de
+ * TODOS los usuarios y envía cada una por la instancia de Evolution de su dueño.
+ * Cada hora (schedule_times) lleva su propio estado; el recordatorio padre solo
+ * aporta el patrón de repetición, el contacto y el mensaje base.
  */
 import cron from 'node-cron';
 import { config, normalizePhone } from './config.js';
 import * as repo from './repository.js';
+import type { DueTime } from './repository.js';
 import * as users from './usersRepo.js';
 import * as evolution from './evolution.js';
-import type { RepeatType, Schedule } from './types.js';
-
-function nextOccurrence(current: string, repeat: RepeatType): string | null {
-  if (repeat === 'once') return null;
-  const d = new Date(current);
-  if (repeat === 'daily') d.setDate(d.getDate() + 1);
-  else if (repeat === 'weekly') d.setDate(d.getDate() + 7);
-  else if (repeat === 'monthly') d.setMonth(d.getMonth() + 1);
-  return d.toISOString();
-}
+import { computeNextRun } from './scheduleTime.js';
+import type { RepeatType } from './types.js';
 
 /** Desfase máximo (en minutos) que se aplica a la hora de envío en repetitivos. */
 const JITTER_MAX_MIN = 5;
 
 /**
- * Elige el texto a enviar. En repetitivos arma un pool con el mensaje base + las
- * variantes y elige uno al azar EVITANDO repetir el índice del último envío
- * (cuando hay alternativas). En 'once' (o sin variantes) devuelve el mensaje
- * fijo. Devuelve el índice elegido para guardarlo y no repetirlo la próxima vez.
+ * Elige el texto a enviar. Base = mensaje propio de la hora si existe, si no el
+ * del recordatorio. En repetitivos arma un pool con la base + las variantes y
+ * elige uno al azar EVITANDO repetir el índice del último envío. En 'once' (o
+ * sin variantes) devuelve la base. Devuelve el índice elegido para guardarlo.
  */
-function pickMessage(s: Schedule): { text: string; index: number } {
-  if (s.repeatType === 'once' || s.messageVariants.length === 0) {
-    return { text: s.message, index: 0 };
+function pickMessage(d: DueTime): { text: string; index: number } {
+  const base = d.slotMessage ?? d.baseMessage;
+  if (d.repeatType === 'once' || d.messageVariants.length === 0) {
+    return { text: base, index: 0 };
   }
-  const pool = [s.message, ...s.messageVariants];
-  const last = s.lastVariantIndex;
+  const pool = [base, ...d.messageVariants];
+  const last = d.lastVariantIndex;
   const candidates = pool
     .map((_, i) => i)
     .filter((i) => i !== last || pool.length === 1);
@@ -41,9 +37,8 @@ function pickMessage(s: Schedule): { text: string; index: number } {
 }
 
 /**
- * Desfase aleatorio (0..JITTER_MAX_MIN minutos) que se aplicará al PRÓXIMO envío.
- * Solo para repetitivos; 'once' siempre 0 (hora exacta). Va hacia adelante para
- * no adelantar nunca el envío respecto a la hora que eligió el usuario.
+ * Desfase aleatorio (0..JITTER_MAX_MIN) para el PRÓXIMO envío. Solo repetitivos;
+ * 'once' siempre 0. Va hacia adelante para no adelantar nunca el envío.
  */
 function nextJitter(repeat: RepeatType): number {
   if (repeat === 'once') return 0;
@@ -56,7 +51,7 @@ export async function tick(now = new Date()): Promise<void> {
   if (running) return;
   running = true;
   try {
-    const due = await repo.findDueSchedules(now);
+    const due = await repo.findDueTimes(now);
     if (due.length === 0) return;
 
     // Cache de instancia por usuario para no consultar users repetidamente.
@@ -69,38 +64,49 @@ export async function tick(now = new Date()): Promise<void> {
       return name;
     };
 
-    console.log(`[scheduler] ${due.length} recordatorio(s) por enviar.`);
+    console.log(`[scheduler] ${due.length} hora(s) por enviar.`);
 
-    for (const s of due) {
-      const instanceName = await instanceFor(s.userId);
+    for (const d of due) {
+      const instanceName = await instanceFor(d.userId);
       let ok = false;
 
-      // Elegimos el texto (variante anti-repetición en repetitivos) ANTES de
-      // enviar, para guardar luego qué índice se usó.
-      const { text, index: usedVariantIndex } = pickMessage(s);
+      const { text, index: usedVariantIndex } = pickMessage(d);
 
       if (!instanceName) {
-        console.error(`[scheduler] sin instancia para user ${s.userId}, omito "${s.title}"`);
+        console.error(`[scheduler] sin instancia para user ${d.userId}, omito "${d.title}"`);
       } else {
         try {
-          // Red de seguridad: normalizamos el número aquí también, por si quedó
-          // guardado sin código de país (datos antiguos previos a la corrección
-          // en la ruta de creación). Sin el 51, Evolution responde exists:false.
-          const to = normalizePhone(s.contactNumber);
+          // Red de seguridad: normalizamos el número aquí también (datos
+          // antiguos sin código de país harían fallar el envío en Evolution).
+          const to = normalizePhone(d.contactNumber);
           await evolution.sendText(instanceName, to, text);
           ok = true;
-          console.log(`[scheduler] ✅ "${s.title}" -> ${s.contactNumber} (user ${s.userId})`);
+          const hhmm = `${String(d.hour).padStart(2, '0')}:${String(d.minute).padStart(2, '0')}`;
+          console.log(`[scheduler] ✅ "${d.title}" @${hhmm}Z -> ${d.contactNumber} (user ${d.userId})`);
         } catch (err) {
-          console.error(`[scheduler] ❌ falló "${s.title}" (user ${s.userId}):`, err);
+          console.error(`[scheduler] ❌ falló "${d.title}" (user ${d.userId}):`, err);
         }
       }
 
-      const next = ok ? nextOccurrence(s.scheduleDate, s.repeatType) : null;
-      await repo.markSent(s.id, {
-        nextDate: next,
+      // Próximo disparo de ESTA hora (null en 'once' → queda como enviada).
+      const nextRunAt =
+        ok && d.repeatType !== 'once'
+          ? computeNextRun({
+              hour: d.hour,
+              minute: d.minute,
+              repeatType: d.repeatType,
+              weekDays: d.weekDays,
+              anchorIso: d.anchorIso,
+              after: now,
+              inclusive: false,
+            })
+          : null;
+
+      await repo.markTimeSent(d.timeId, {
+        nextRunAt,
         ok,
-        usedVariantIndex: ok ? usedVariantIndex : s.lastVariantIndex,
-        nextJitterMin: nextJitter(s.repeatType),
+        usedVariantIndex: ok ? usedVariantIndex : d.lastVariantIndex,
+        nextJitterMin: nextJitter(d.repeatType),
       });
     }
   } catch (err) {

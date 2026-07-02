@@ -56,6 +56,15 @@ async function migrate() {
   // Para BD que ya tenía schedules sin user_id.
   await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT '';`;
 
+  // --- Multi-hora + días personalizados ---
+  // week_days: días de la semana (0=domingo..6=sábado) en los que dispara el
+  //   recordatorio cuando repeat_type = 'custom'. Vacío para los demás tipos.
+  // same_message: si true, todas las horas usan el mensaje base; si false, cada
+  //   hora puede tener su propio texto (columna message de schedule_times).
+  // schedule_date se conserva como FECHA ANCLA (caso 'once' y fecha de inicio).
+  await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS week_days INT[] NOT NULL DEFAULT '{}';`;
+  await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS same_message BOOLEAN NOT NULL DEFAULT true;`;
+
   // --- Anti-baneo (solo aplica a recordatorios repetitivos) ---
   // message_variants: textos alternativos; junto con `message` forman el pool
   //   del que el scheduler elige uno al azar en cada envío para no repetir
@@ -68,6 +77,49 @@ async function migrate() {
   await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS message_variants TEXT[] NOT NULL DEFAULT '{}';`;
   await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS last_variant_index INTEGER;`;
   await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS next_jitter_min INTEGER NOT NULL DEFAULT 0;`;
+
+  // --- schedule_times: cada fila = una HORA programable de un recordatorio ---
+  // Un recordatorio (schedules) tiene N horas. Cada hora lleva su PROPIO estado
+  // de envío (next_run_at, status, jitter, variante) porque el scheduler opera
+  // por hora, no por recordatorio. message NULL => hereda schedules.message.
+  await sql`
+    CREATE TABLE IF NOT EXISTS schedule_times (
+      id                 TEXT PRIMARY KEY,
+      schedule_id        TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+      sort_order         INT NOT NULL DEFAULT 0,       -- orden: hora 1, 2, 3…
+      hour               INT NOT NULL,                 -- 0–23
+      minute             INT NOT NULL,                 -- 0–59
+      message            TEXT,                          -- NULL => hereda del padre
+      next_run_at        TIMESTAMPTZ NOT NULL,          -- próximo disparo absoluto
+      status             TEXT NOT NULL DEFAULT 'scheduled',
+      last_variant_index INT,                           -- rotación anti-baneo por hora
+      next_jitter_min    INT NOT NULL DEFAULT 0,
+      last_sent_at       TIMESTAMPTZ
+    );
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_stimes_due ON schedule_times (status, next_run_at);`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_stimes_sched ON schedule_times (schedule_id);`;
+
+  // Back-compat: recordatorios del modelo de una sola hora → crea 1 fila hija
+  // con la hora derivada de schedule_date (en UTC, como lo comparaba el
+  // scheduler viejo) y next_run_at = schedule_date. Idempotente: solo para
+  // schedules que aún no tienen horas.
+  await sql`
+    INSERT INTO schedule_times (
+      id, schedule_id, sort_order, hour, minute, message,
+      next_run_at, status, last_variant_index, next_jitter_min, last_sent_at
+    )
+    SELECT
+      'stime_' || s.id, s.id, 0,
+      EXTRACT(HOUR   FROM s.schedule_date AT TIME ZONE 'UTC')::int,
+      EXTRACT(MINUTE FROM s.schedule_date AT TIME ZONE 'UTC')::int,
+      NULL,
+      s.schedule_date, s.status, s.last_variant_index, s.next_jitter_min, s.last_sent_at
+    FROM schedules s
+    WHERE NOT EXISTS (
+      SELECT 1 FROM schedule_times st WHERE st.schedule_id = s.id
+    );
+  `;
 
   // Índices: el scheduler busca por (enabled, status, fecha) entre TODOS los
   // usuarios; la app lista por user_id.

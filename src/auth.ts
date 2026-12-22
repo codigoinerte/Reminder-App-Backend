@@ -21,6 +21,12 @@ export async function verifyPassword(
   return bcrypt.compare(plain, hash);
 }
 
+/**
+ * Hash falso (mismo costo que los reales) para gastar el mismo tiempo cuando la cuenta no
+ * existe: así el login no revela por su duración si un número está registrado.
+ */
+export const DUMMY_HASH = bcrypt.hashSync('contraseña-que-nadie-tiene', SALT_ROUNDS);
+
 export function signToken(phone: string): string {
   return jwt.sign({ sub: phone }, config.jwtSecret, {
     algorithm: 'HS256',

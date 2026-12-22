@@ -79,6 +79,14 @@ openssl rand -hex 24   # → EVOLUTION_DB_PASSWORD
 openssl rand -hex 24   # → APP_DB_PASSWORD  (password del Postgres appdb)
 openssl rand -hex 48   # → JWT_SECRET
 ```
+Define también los **orígenes web permitidos** (CORS), separados por coma, con el dominio
+final de la web (sin barra final):
+```bash
+CORS_ORIGINS=https://tu-web.vercel.app
+```
+Si lo dejas vacío la API acepta cualquier origen web y avisa al arrancar. La app móvil no
+usa CORS, así que no hace falta listarla.
+
 Ya **no** hace falta `DATABASE_URL` de Neon: el compose la arma sola apuntando a
 `appdb`. No hay dominios en este `.env`: el subdominio vive en la config de
 Apache (paso 6).
@@ -219,6 +227,23 @@ cd ~/reminderapp-backend
 git pull
 docker compose up -d --build backend
 ```
+
+> Esta versión añade columnas para recuperar la contraseña: tras reconstruir, corre la
+> migración (idempotente) con `docker compose run --rm backend npm run migrate`.
+
+### Seguridad de la API
+
+- **Validación:** toda la entrada pasa por esquemas de `src/validation.ts` (tipos, largos
+  y formatos); las consultas SQL siempre van parametrizadas.
+- **Fuerza bruta:** límite por IP (`src/middleware/rateLimit.ts`) y bloqueo **por cuenta**
+  tras 5 fallos seguidos (15 min, el doble en cada bloqueo seguido, tope 4 h). Los límites
+  viven en memoria: se reinician con el contenedor y asumen **una sola instancia** del backend.
+- **Login:** «Número o contraseña incorrectos» tanto si la cuenta no existe como si la
+  contraseña falla, con el mismo costo de cálculo.
+- **Recuperar contraseña:** `POST /auth/forgot` envía un código de 6 dígitos al propio
+  WhatsApp de la cuenta (necesita su instancia conectada); `POST /auth/reset` lo canjea
+  (10 min de vigencia, 5 intentos, un solo uso).
+- **Tests:** `npm test`.
 
 ---
 

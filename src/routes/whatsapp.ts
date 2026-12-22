@@ -6,9 +6,10 @@ import * as evolution from '../evolution.js';
 import * as repo from '../repository.js';
 import * as users from '../usersRepo.js';
 import { requireAuth, type AuthedRequest } from '../auth.js';
+import { apiLimiter, reconnectLimiter, writeLimiter } from '../middleware/rateLimit.js';
 
 export const whatsappRouter = Router();
-whatsappRouter.use(requireAuth);
+whatsappRouter.use(requireAuth, apiLimiter, writeLimiter);
 
 /** Estado de conexión de la instancia del usuario. */
 whatsappRouter.get('/status', async (req: AuthedRequest, res) => {
@@ -52,7 +53,7 @@ whatsappRouter.get('/contacts', async (req: AuthedRequest, res) => {
  * Reconecta WhatsApp del usuario autenticado: regenera el pairing code de su
  * instancia. Usado cuando la cuenta existe pero la instancia está 'close'.
  */
-whatsappRouter.post('/reconnect', async (req: AuthedRequest, res) => {
+whatsappRouter.post('/reconnect', reconnectLimiter, async (req: AuthedRequest, res) => {
   const user = await users.getByPhone(req.userPhone!);
   if (!user) return res.status(404).json({ error: 'Usuario no encontrado' });
 

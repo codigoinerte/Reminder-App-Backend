@@ -12,6 +12,7 @@
  * (ver index.ts) para que `req.ip` sea la IP real del cliente y no la del proxy.
  */
 import rateLimit from 'express-rate-limit';
+import type { AuthedRequest } from '../auth.js';
 
 const WINDOW_MS = 15 * 60 * 1000; // 15 minutos
 
@@ -25,9 +26,68 @@ export const authLimiter = rateLimit({
 });
 
 /**
- * Connect/cancel/state: cupo algo más holgado porque la app hace polling de
- * /state mientras el usuario vincula WhatsApp, pero acotado para frenar la
- * creación masiva de instancias y la enumeración de números.
+ * Recuperar contraseña: cada petición envía un WhatsApp, así que se acota fuerte por IP
+ * (además del cupo por número que aplica la ruta).
+ */
+export const forgotLimiter = rateLimit({
+  windowMs: WINDOW_MS,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiados intentos, intenta más tarde' },
+});
+
+/**
+ * /auth/state lo consulta la web cada 3 s mientras se vincula WhatsApp: tiene su propio
+ * cupo, para que ese polling no consuma el de crear/cancelar instancias (connectLimiter).
+ */
+export const stateLimiter = rateLimit({
+  windowMs: WINDOW_MS,
+  limit: 240,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiados intentos, intenta más tarde' },
+});
+
+/**
+ * API autenticada (/schedules, /whatsapp): por USUARIO, no por IP, para que varias personas
+ * detrás de la misma red no se estorben. Va DESPUÉS de requireAuth.
+ */
+const perUser = (req: unknown) => (req as AuthedRequest).userPhone ?? 'anon';
+
+export const apiLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  keyGenerator: perUser,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiadas solicitudes, intenta en un momento' },
+});
+
+/** Escrituras (crear, editar, borrar): más estrictas que las lecturas. */
+export const writeLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 30,
+  keyGenerator: perUser,
+  skip: (req) => req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS',
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiadas solicitudes, intenta en un momento' },
+});
+
+/** Reconectar WhatsApp crea instancias en Evolution (caro): muy pocas por ventana. */
+export const reconnectLimiter = rateLimit({
+  windowMs: WINDOW_MS,
+  limit: 6,
+  keyGenerator: perUser,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiados intentos, intenta más tarde' },
+});
+
+/**
+ * Connect/cancel: crean y borran instancias de Evolution (caro), así que el cupo es corto
+ * y por IP, para frenar la creación masiva de instancias.
  */
 export const connectLimiter = rateLimit({
   windowMs: WINDOW_MS,

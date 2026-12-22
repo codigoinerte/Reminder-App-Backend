@@ -29,6 +29,12 @@ async function migrate() {
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;`;
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS instance_name TEXT;`;
 
+  // Recuperación de contraseña: se guarda solo el HMAC del código de 6 dígitos que llega
+  // al WhatsApp de la cuenta, su vencimiento y los intentos de verificación gastados.
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_hash TEXT;`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMPTZ;`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_attempts INT NOT NULL DEFAULT 0;`;
+
   // Limpiamos la fila singleton del modelo anterior si existe (no aplica al
   // nuevo esquema y no tiene número/contraseña).
   await sql`DELETE FROM users WHERE id = 'local-user';`;

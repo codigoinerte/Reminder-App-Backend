@@ -54,6 +54,13 @@ export const config = {
   // Duración del token de sesión.
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
 
+  // Orígenes web permitidos por CORS (separados por coma), p. ej. la web en Vercel.
+  // La app móvil no usa CORS (no es un navegador). Vacío = cualquier origen (se avisa al arrancar).
+  corsOrigins: (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/$/, ''))
+    .filter(Boolean),
+
   // Cada cuánto corre el scheduler (cron). Por defecto cada minuto.
   cronExpression: process.env.CRON_EXPRESSION ?? '* * * * *',
 };

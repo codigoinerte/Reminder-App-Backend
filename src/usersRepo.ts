@@ -71,6 +71,44 @@ export async function setPassword(
   await sql`UPDATE users SET password_hash = ${passwordHash} WHERE id = ${phone}`;
 }
 
+/** Estado del código de recuperación de una cuenta. */
+export type ResetState = { codeHash: string | null; expiresAt: Date | null; attempts: number };
+
+export async function saveResetCode(phone: string, codeHash: string, expiresAt: Date): Promise<void> {
+  await sql`
+    UPDATE users
+       SET reset_code_hash = ${codeHash}, reset_expires_at = ${expiresAt}, reset_attempts = 0
+     WHERE id = ${phone}`;
+}
+
+export async function getResetState(phone: string): Promise<ResetState | null> {
+  const rows = (await sql`
+    SELECT reset_code_hash, reset_expires_at, reset_attempts FROM users WHERE id = ${phone}`) as {
+    reset_code_hash: string | null;
+    reset_expires_at: Date | null;
+    reset_attempts: number;
+  }[];
+  const r = rows[0];
+  if (!r) return null;
+  return { codeHash: r.reset_code_hash, expiresAt: r.reset_expires_at, attempts: r.reset_attempts };
+}
+
+/** Cuenta un intento de verificación (atómico) y devuelve el total; 0 si no hay código activo. */
+export async function bumpResetAttempts(phone: string): Promise<number> {
+  const rows = (await sql`
+    UPDATE users SET reset_attempts = reset_attempts + 1
+     WHERE id = ${phone} AND reset_code_hash IS NOT NULL
+    RETURNING reset_attempts`) as { reset_attempts: number }[];
+  return rows[0]?.reset_attempts ?? 0;
+}
+
+export async function clearResetCode(phone: string): Promise<void> {
+  await sql`
+    UPDATE users
+       SET reset_code_hash = NULL, reset_expires_at = NULL, reset_attempts = 0
+     WHERE id = ${phone}`;
+}
+
 export async function hasPassword(phone: string): Promise<boolean> {
   const u = await getByPhone(phone);
   return !!u?.passwordHash;

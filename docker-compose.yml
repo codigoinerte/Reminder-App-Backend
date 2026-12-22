@@ -42,6 +42,9 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-30d}
       CRON_EXPRESSION: ${CRON_EXPRESSION:-* * * * *}
+      # Orígenes web permitidos por CORS, separados por coma (p. ej. el dominio de la web).
+      # Vacío = cualquier origen. La app móvil no usa CORS.
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
     depends_on:
       - evolution
       - appdb

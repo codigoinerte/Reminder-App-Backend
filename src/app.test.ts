@@ -54,6 +54,8 @@ vi.mock('./evolution.js', () => ({
   deleteInstance: vi.fn(),
   logout: vi.fn(),
   findContacts: vi.fn(),
+  fetchGroups: vi.fn(),
+  getOwnerJid: vi.fn(),
 }));
 vi.mock('./repository.js', () => ({
   listSchedules: vi.fn(async () => []),
@@ -468,3 +470,129 @@ describe('errores', () => {
     expect(res.status).toBe(413);
   });
 });
+
+describe('varios destinatarios y grupos', () => {
+  const GROUP_OK = '120363000000000001@g.us';
+  const GROUP_ADMIN_ONLY = '120363000000000002@g.us';
+  const ME = '51930299310@s.whatsapp.net';
+  const body = {
+    title: 'Aviso',
+    message: 'Hola {nombre}, reunión mañana',
+    scheduleDate: '2026-12-25T15:00:00.000Z',
+    times: [{ hour: 9, minute: 30 }],
+  };
+  const auth = () => ({ Authorization: `Bearer ${signToken(PHONE)}` });
+  const post = (b: object) => request(app).post('/schedules').set(auth()).send({ ...body, ...b });
+  const rec = (over: object = {}) => ({ type: 'contact', id: '999111222', name: 'Ana Pérez', personalize: true, ...over });
+
+  beforeEach(async () => {
+    await addUser();
+    vi.mocked(evolution.getOwnerJid).mockResolvedValue(ME);
+    vi.mocked(evolution.fetchGroups).mockResolvedValue([
+      { id: GROUP_OK, subject: 'Familia', size: 12, announce: false, participants: [] },
+      { id: GROUP_ADMIN_ONLY, subject: 'Avisos', size: 900, announce: true, participants: [{ id: 'x@lid', phoneNumber: '51911111111@s.whatsapp.net', admin: 'admin' }] },
+    ]);
+  });
+
+  it('acepta personas y grupos; el primero pasa a ser contactNumber/contactName; normaliza el número', async () => {
+    const res = await post({ recipients: [rec(), { type: 'group', id: GROUP_OK, name: 'Familia', personalize: false }] });
+    expect(res.status).toBe(201);
+    const [, input] = vi.mocked(repository.createSchedule).mock.calls[0];
+    expect(input.contactNumber).toBe('51999111222');
+    expect(input.contactName).toBe('Ana Pérez');
+    expect(input.recipients).toEqual([
+      { type: 'contact', id: '51999111222', name: 'Ana Pérez', personalize: true },
+      { type: 'group', id: GROUP_OK, name: 'Familia', personalize: false },
+    ]);
+  });
+
+  it('máximo 5 destinatarios, sin repetidos y al menos uno', async () => {
+    const many = Array.from({ length: 6 }, (_, i) => rec({ id: `99911122${i}` }));
+    expect((await post({ recipients: many })).body.error).toMatch(/Máximo 5/);
+    expect((await post({ recipients: many.slice(0, 5) })).status).toBe(201);
+    expect((await post({ recipients: [rec(), rec({ id: '51999111222' })] })).body.error).toMatch(/repetidos/);
+    expect((await post({ recipients: [] })).body.error).toMatch(/al menos un destinatario/);
+    expect((await post({})).body.error).toMatch(/al menos un destinatario/);
+  });
+
+  it('rechaza ids inválidos (número corto, grupo mal formado, tipo desconocido)', async () => {
+    expect((await post({ recipients: [rec({ id: '123' })] })).body.error).toBe('Número inválido');
+    expect((await post({ recipients: [rec({ type: 'group', id: '51999111222' })] })).body.error).toBe('Grupo inválido');
+    expect((await post({ recipients: [rec({ type: 'group', id: "1'; DROP TABLE x;--@g.us" })] })).status).toBe(400);
+    expect((await post({ recipients: [rec({ type: 'canal' })] })).status).toBe(400);
+  });
+
+  it('la app antigua (solo contactNumber) sigue funcionando y no manda recipients', async () => {
+    const res = await post({ contactNumber: '999111222', contactName: 'Mamá' });
+    expect(res.status).toBe(201);
+    const [, input] = vi.mocked(repository.createSchedule).mock.calls[0];
+    expect(input.contactNumber).toBe('51999111222');
+    expect(input.contactName).toBe('Mamá');
+    expect(input.recipients).toBeUndefined();
+  });
+
+  describe('GET /whatsapp/groups', () => {
+    const get = (q = '') => request(app).get(`/whatsapp/groups${q}`).set(auth());
+
+    it('exige sesión', async () => {
+      expect((await request(app).get('/whatsapp/groups')).status).toBe(401);
+    });
+
+    it('devuelve solo los grupos donde puedes escribir', async () => {
+      const res = await get();
+      expect(res.status).toBe(200);
+      expect(res.body.groups).toEqual([{ id: GROUP_OK, name: 'Familia', size: 12 }]);
+    });
+
+    it('usa la caché y «refresh=1» la renueva', async () => {
+      await get();
+      await get();
+      expect(evolution.fetchGroups).toHaveBeenCalledTimes(1);
+      await get('?refresh=1');
+      expect(evolution.fetchGroups).toHaveBeenCalledTimes(2);
+    });
+
+    it('409 si WhatsApp está desconectado y 503 si Evolution aún sincroniza', async () => {
+      vi.mocked(evolution.getConnectionState).mockResolvedValueOnce('close');
+      const closed = await get();
+      expect(closed.status).toBe(409);
+      expect(closed.body.groups).toEqual([]);
+
+      vi.mocked(evolution.fetchGroups).mockRejectedValueOnce(new Error('Connection Closed'));
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const syncing = await get();
+      err.mockRestore();
+      expect(syncing.status).toBe(503);
+      expect(syncing.body.error).not.toMatch(/Connection Closed/);
+    });
+  });
+
+  describe('grupos donde no puedes escribir', () => {
+    const adminOnly = { type: 'group', id: GROUP_ADMIN_ONLY, name: 'Avisos', personalize: false };
+
+    it('se rechazan si la lista ya se cargó (el usuario la pidió para elegir)', async () => {
+      await request(app).get('/whatsapp/groups').set(auth());
+      const res = await post({ recipients: [rec(), adminOnly] });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('No puedes enviar mensajes al grupo «Avisos»');
+      expect(repository.createSchedule).not.toHaveBeenCalled();
+    });
+
+    it('también un grupo del que ya saliste', async () => {
+      await request(app).get('/whatsapp/groups').set(auth());
+      const gone = { type: 'group', id: '120363999999999999@g.us', name: 'Viejo', personalize: false };
+      expect((await post({ recipients: [gone] })).status).toBe(400);
+    });
+
+    it('un grupo permitido pasa', async () => {
+      await request(app).get('/whatsapp/groups').set(auth());
+      expect((await post({ recipients: [{ type: 'group', id: GROUP_OK, name: 'Familia', personalize: false }] })).status).toBe(201);
+    });
+
+    it('sin la lista cargada no bloquea (no espera 10 s en cada guardado)', async () => {
+      expect((await post({ recipients: [adminOnly] })).status).toBe(201);
+      expect(evolution.fetchGroups).not.toHaveBeenCalled();
+    });
+  });
+});
+

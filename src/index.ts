@@ -19,7 +19,7 @@ const server = app.listen(config.port, '0.0.0.0', () => {
   console.log(`🚀 Backend escuchando en el puerto ${config.port}`);
   console.log(`   Local:  http://localhost:${config.port}`);
   console.log(`   Red:    http://<IP-LAN-de-tu-PC>:${config.port}`);
-  startScheduler();
+  startScheduler().catch((err) => console.error('[scheduler] no pudo iniciar:', err));
 });
 
 // Cierre ordenado: `docker stop` envía SIGTERM; dejamos terminar las peticiones en curso

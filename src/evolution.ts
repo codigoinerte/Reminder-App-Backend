@@ -8,6 +8,18 @@ import { config } from './config.js';
 
 const { baseUrl, apiKey } = config.evolution;
 
+/** Error HTTP de Evolution, con el estado y el cuerpo para poder clasificarlo. */
+export class EvolutionError extends Error {
+  constructor(
+    public status: number,
+    public path: string,
+    public body: unknown
+  ) {
+    super(`Evolution ${status} en ${path}: ${typeof body === 'string' ? body : JSON.stringify(body)}`);
+    this.name = 'EvolutionError';
+  }
+}
+
 async function evo<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${baseUrl}${path}`, {
     ...init,
@@ -20,9 +32,7 @@ async function evo<T>(path: string, init: RequestInit = {}): Promise<T> {
   const text = await res.text();
   const body = text ? safeJson(text) : undefined;
   if (!res.ok) {
-    throw new Error(
-      `Evolution ${res.status} en ${path}: ${typeof body === 'string' ? body : JSON.stringify(body)}`
-    );
+    throw new EvolutionError(res.status, path, body);
   }
   return body as T;
 }
@@ -169,4 +179,33 @@ export async function sendText(
       body: JSON.stringify({ number, text }),
     }
   );
+}
+
+/** Grupo tal como lo devuelve Evolution (solo los campos que usamos). */
+export type RawGroup = {
+  id: string;
+  subject?: string;
+  size?: number;
+  /** true = solo los administradores pueden escribir. */
+  announce?: boolean;
+  isCommunity?: boolean;
+  participants?: { id?: string; phoneNumber?: string; admin?: string | null }[];
+};
+
+/** JID del propio usuario (para saber si es admin de un grupo). */
+export async function getOwnerJid(instanceName: string): Promise<string | null> {
+  const res = await evo<any>(`/instance/fetchInstances?instanceName=${encodeURIComponent(instanceName)}`);
+  const first = Array.isArray(res) ? res[0] : res;
+  return first?.ownerJid ?? first?.instance?.owner ?? null;
+}
+
+/**
+ * Todos los grupos de la cuenta, con participantes (hace falta para saber si el usuario es
+ * administrador). Lento (~10 s): se cachea en groups.ts.
+ */
+export async function fetchGroups(instanceName: string): Promise<RawGroup[]> {
+  const res = await evo<any>(
+    `/group/fetchAllGroups/${encodeURIComponent(instanceName)}?getParticipants=true`
+  );
+  return Array.isArray(res) ? res : [];
 }

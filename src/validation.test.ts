@@ -117,3 +117,33 @@ describe('scheduleSchema', () => {
     expect(r.ok && r.data.title).toBe(payload);
   });
 });
+
+describe('scheduleSchema: destinatarios', () => {
+  const { contactNumber: _omit, ...noContact } = valid;
+  const rec = { type: 'contact', id: '999 111 222', name: ' Ana ', personalize: true };
+
+  it('normaliza al primer destinatario como contactNumber/contactName', () => {
+    const r = parse(scheduleSchema, { ...noContact, recipients: [rec, { type: 'group', id: '120363000000000001@g.us', name: 'Familia' }] });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.data.contactNumber).toBe('51999111222');
+      expect(r.data.contactName).toBe('Ana');
+      expect(r.data.recipients?.[1]).toEqual({ type: 'group', id: '120363000000000001@g.us', name: 'Familia', personalize: false });
+    }
+  });
+
+  it('acepta el formato antiguo de JID de grupo y rechaza basura', () => {
+    const g = (id: string) => parse(scheduleSchema, { ...noContact, recipients: [{ type: 'group', id, name: 'X' }] }).ok;
+    expect(g('5199911122-1612345678@g.us')).toBe(true);
+    expect(g('120363000000000001@s.whatsapp.net')).toBe(false);
+    expect(g('abc@g.us')).toBe(false);
+    expect(g("120363000000000001@g.us'; --")).toBe(false);
+  });
+
+  it('exige destinatarios o contactNumber', () => {
+    expect(parse(scheduleSchema, noContact)).toMatchObject({ ok: false, error: expect.stringMatching(/destinatario/) });
+    expect(parse(scheduleSchema, { ...noContact, contactNumber: '12' })).toMatchObject({ ok: false, error: 'Número inválido' });
+    expect(parse(scheduleSchema, { ...noContact, contactNumber: '999111222' }).ok).toBe(true);
+  });
+});
+

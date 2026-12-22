@@ -6,6 +6,36 @@
 export type RepeatType = 'once' | 'daily' | 'weekly' | 'monthly' | 'custom';
 export type ScheduleStatus = 'scheduled' | 'sent' | 'failed' | 'disabled';
 
+/** A quién se envía: una persona (id = número 51999999999) o un grupo (id = JID `…@g.us`). */
+export type RecipientKind = 'contact' | 'group';
+
+/** Destinatario tal como llega en la petición. */
+export type RecipientInput = {
+  type: RecipientKind;
+  id: string;
+  name: string;
+  /** Si true, `{nombre}` del mensaje se reemplaza por el primer nombre; si no, se quita. */
+  personalize: boolean;
+};
+
+/** Estado de una entrega (un mensaje a un destinatario en un ciclo). */
+export type DeliveryStatus =
+  | 'pending' // esperando su hora (o a que WhatsApp se reconecte)
+  | 'sending'
+  | 'sent'
+  | 'failed'
+  | 'skipped' // venció esperando (WhatsApp desconectado demasiado tiempo)
+  | 'canceled'; // el recordatorio se editó o se pausó antes de enviarse
+
+export type LastDelivery = {
+  status: DeliveryStatus;
+  error: string | null;
+  /** Cuándo se envió, o cuándo le tocaba si aún no. */
+  at: string;
+};
+
+export type ScheduleRecipient = RecipientInput & { lastDelivery: LastDelivery | null };
+
 /** Una hora programada dentro de un recordatorio (fila de schedule_times). */
 export type ScheduleTime = {
   id: string;
@@ -36,6 +66,8 @@ export type Schedule = {
   status: ScheduleStatus;
   /** Textos alternativos (solo repetitivos). Pool junto con `message`. */
   messageVariants: string[];
+  /** Destinatarios (≥1). `contactName`/`contactNumber` son el primero (compatibilidad con la app). */
+  recipients: ScheduleRecipient[];
   lastSentAt: string | null;
   createdAt: string;
 };
@@ -89,7 +121,8 @@ export function rowToScheduleTime(r: ScheduleTimeRow): ScheduleTime {
 
 export function rowToSchedule(
   r: ScheduleRow,
-  times: ScheduleTimeRow[] = []
+  times: ScheduleTimeRow[] = [],
+  recipients: ScheduleRecipient[] = []
 ): Schedule {
   return {
     id: r.id,
@@ -109,6 +142,7 @@ export function rowToSchedule(
     enabled: r.enabled,
     status: r.status,
     messageVariants: r.message_variants ?? [],
+    recipients,
     lastSentAt: toIso(r.last_sent_at),
     createdAt: toIso(r.created_at)!,
   };
@@ -138,4 +172,9 @@ export type ScheduleInput = {
   times: ScheduleTimeInput[];
   /** Textos alternativos opcionales (solo se usan si repeatType ≠ 'once'). */
   messageVariants?: string[];
+  /**
+   * Destinatarios. Si falta (app antigua) se usa solo `contactNumber`/`contactName`, y al
+   * editar solo se toca el primero: los demás destinatarios se conservan.
+   */
+  recipients?: RecipientInput[];
 };

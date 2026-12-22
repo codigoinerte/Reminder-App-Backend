@@ -6,7 +6,8 @@ import * as evolution from '../evolution.js';
 import * as repo from '../repository.js';
 import * as users from '../usersRepo.js';
 import { requireAuth, type AuthedRequest } from '../auth.js';
-import { apiLimiter, reconnectLimiter, writeLimiter } from '../middleware/rateLimit.js';
+import { getSendableGroups } from '../groups.js';
+import { apiLimiter, groupsLimiter, reconnectLimiter, writeLimiter } from '../middleware/rateLimit.js';
 
 export const whatsappRouter = Router();
 whatsappRouter.use(requireAuth, apiLimiter, writeLimiter);
@@ -46,6 +47,30 @@ whatsappRouter.get('/contacts', async (req: AuthedRequest, res) => {
   } catch (err) {
     console.error('[whatsapp/contacts] error:', err);
     res.status(502).json({ error: 'No se pudieron obtener los contactos', contacts: [] });
+  }
+});
+
+/**
+ * Grupos de WhatsApp en los que el usuario PUEDE escribir (los «solo administradores» donde
+ * no es admin no se devuelven). Evolution tarda ~10 s, así que se cachea 10 min;
+ * `?refresh=1` fuerza una consulta nueva.
+ */
+whatsappRouter.get('/groups', groupsLimiter, async (req: AuthedRequest, res) => {
+  const user = await users.getByPhone(req.userPhone!);
+  if (!user) return res.status(404).json({ error: 'Usuario no encontrado' });
+
+  const state = await evolution.getConnectionState(user.instanceName);
+  if (state !== 'open') {
+    return res.status(409).json({ error: 'WhatsApp no está conectado', state, groups: [] });
+  }
+
+  try {
+    const groups = await getSendableGroups(user.phone, user.instanceName, req.query.refresh === '1');
+    res.json({ groups });
+  } catch (err) {
+    console.error('[whatsapp/groups] error:', err);
+    // Justo tras reconectar Evolution aún sincroniza y responde error o vacío unos minutos.
+    res.status(503).json({ error: 'WhatsApp aún está sincronizando tus grupos. Inténtalo en un momento.', groups: [] });
   }
 });
 

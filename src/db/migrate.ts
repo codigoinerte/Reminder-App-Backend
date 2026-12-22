@@ -132,6 +132,56 @@ async function migrate() {
   await sql`CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules (enabled, status, schedule_date);`;
   await sql`CREATE INDEX IF NOT EXISTS idx_schedules_user ON schedules (user_id);`;
 
+  // --- Varios destinatarios (personas y grupos) por recordatorio ---
+  // schedules.contact_number/contact_name se conservan como el destinatario PRINCIPAL
+  // (el primero) para que la app antigua siga funcionando.
+  // jid: número internacional (51999999999) si kind='contact', o el JID del grupo (…@g.us).
+  await sql`
+    CREATE TABLE IF NOT EXISTS schedule_recipients (
+      id          TEXT PRIMARY KEY,
+      schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+      kind        TEXT NOT NULL DEFAULT 'contact',   -- 'contact' | 'group'
+      jid         TEXT NOT NULL,
+      name        TEXT NOT NULL DEFAULT '',
+      personalize BOOLEAN NOT NULL DEFAULT false,    -- reemplaza {nombre} por el nombre
+      sort_order  INT NOT NULL DEFAULT 0
+    );
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_srecip_sched ON schedule_recipients (schedule_id);`;
+  // Recordatorios existentes: una fila con su contacto actual (idempotente).
+  await sql`
+    INSERT INTO schedule_recipients (id, schedule_id, kind, jid, name, sort_order)
+    SELECT 'srcp_' || s.id, s.id, 'contact', s.contact_number, s.contact_name, 0
+    FROM schedules s
+    WHERE NOT EXISTS (SELECT 1 FROM schedule_recipients r WHERE r.schedule_id = s.id);
+  `;
+
+  // --- Cola de entregas: un mensaje a un destinatario en un ciclo ---
+  // Al llegar la hora de un recordatorio se crea una entrega por destinatario, repartidas
+  // en una ventana de minutos (send_at). El scheduler envía las que ya vencieron y guarda
+  // el resultado. El texto ya va renderizado (con {nombre} resuelto). time_id no es FK:
+  // las horas se recrean al editar y no debe perderse el historial.
+  await sql`
+    CREATE TABLE IF NOT EXISTS schedule_deliveries (
+      id          TEXT PRIMARY KEY,
+      schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+      time_id     TEXT NOT NULL,
+      user_id     TEXT NOT NULL,
+      kind        TEXT NOT NULL,
+      jid         TEXT NOT NULL,
+      name        TEXT NOT NULL DEFAULT '',
+      text        TEXT NOT NULL,
+      send_at     TIMESTAMPTZ NOT NULL,
+      status      TEXT NOT NULL DEFAULT 'pending',   -- pending|sending|sent|failed|skipped|canceled
+      attempts    INT NOT NULL DEFAULT 0,
+      error       TEXT,
+      sent_at     TIMESTAMPTZ,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_sdeliv_due ON schedule_deliveries (status, send_at);`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_sdeliv_last ON schedule_deliveries (schedule_id, jid, created_at DESC);`;
+
   console.log('✅ Migración multi-usuario completada.');
 }
 

@@ -13,7 +13,8 @@
     "migrate:prod": "node dist/db/migrate.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:integration": "bash scripts/test-integration.sh"
   },
   "keywords": [],
   "author": "",

@@ -263,7 +263,19 @@ En desarrollo local nada cambia: `npm run dev`, `npm start` y `npm run migrate` 
 - **Recuperar contraseña:** `POST /auth/forgot` envía un código de 6 dígitos al propio
   WhatsApp de la cuenta (necesita su instancia conectada); `POST /auth/reset` lo canjea
   (10 min de vigencia, 5 intentos, un solo uso).
-- **Tests:** `npm test`.
+- **Varios destinatarios y grupos:** un recordatorio admite hasta 5 destinatarios (personas y
+  grupos donde puedas escribir). Al llegar la hora se crea una *entrega* por destinatario,
+  repartidas al azar en una ventana de 5 minutos (mínimo 20 s entre una y otra); la lista de grupos sale de
+  lista con `GET /whatsapp/groups` (caché de 10 min, Evolution tarda ~10 s). `{nombre}` se
+  reemplaza por el primer nombre solo en los destinatarios marcados «personalizar»; en los
+  demás el marcador se quita.
+- **Fallos:** el ciclo avanza al crear las entregas, así que un fallo nunca detiene un
+  recordatorio repetitivo. Error pasajero → 1 reintento a los 2 min; error permanente
+  (número sin WhatsApp) → sin reintento. Con WhatsApp desconectado las entregas esperan
+  (sin gastar intentos) y se reanudan al reconectar; las que llevan más de 2 h esperando se
+  omiten para no mandar mensajes viejos.
+- **Tests:** `npm test` (unitarias) y `npm run test:integration` (Postgres real en un
+  contenedor temporal; necesita Docker).
 
 ---
 

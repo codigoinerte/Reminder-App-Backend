@@ -75,6 +75,16 @@ export const writeLimiter = rateLimit({
   message: { error: 'Demasiadas solicitudes, intenta en un momento' },
 });
 
+/** Listar grupos obliga a Evolution a consultar a WhatsApp (~10 s): pocas consultas por usuario. */
+export const groupsLimiter = rateLimit({
+  windowMs: WINDOW_MS,
+  limit: 20,
+  keyGenerator: perUser,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiadas consultas de grupos, intenta más tarde' },
+});
+
 /** Reconectar WhatsApp crea instancias en Evolution (caro): muy pocas por ventana. */
 export const reconnectLimiter = rateLimit({
   windowMs: WINDOW_MS,

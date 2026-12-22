@@ -6,6 +6,7 @@
  */
 import { z } from 'zod';
 import { normalizePhone } from './config.js';
+import { MAX_RECIPIENTS } from './delivery.js';
 import { isCommonPassword, PASSWORD_MAX_BYTES, PASSWORD_MIN } from './security/passwords.js';
 
 export const LIMITS = {
@@ -49,12 +50,35 @@ const minute = z.coerce.number('Minuto inválido').int('Minuto inválido').min(0
 const text = (max: number, what: string) =>
   z.string(`${what} es obligatorio`).trim().min(1, `${what} es obligatorio`).max(max, `${what} no puede superar ${max} caracteres`);
 
+/** JID de grupo: dígitos (y un guion en los antiguos) + @g.us. */
+const GROUP_JID = /^\d{8,20}(-\d{4,20})?@g\.us$/;
+
+const recipientSchema = z
+  .object({
+    type: z.enum(['contact', 'group'], 'Tipo de destinatario inválido'),
+    id: z.string('Falta el destinatario').trim().max(60, 'Destinatario inválido'),
+    name: z.string().trim().max(LIMITS.contactName, `El nombre no puede superar ${LIMITS.contactName} caracteres`).default(''),
+    personalize: z.boolean().default(false),
+  })
+  .superRefine((r, ctx) => {
+    const ok = r.type === 'group' ? GROUP_JID.test(r.id) : /^\d{10,15}$/.test(normalizePhone(r.id));
+    if (!ok) ctx.addIssue({ code: 'custom', message: r.type === 'group' ? 'Grupo inválido' : 'Número inválido', path: ['id'] });
+  })
+  .transform((r) => (r.type === 'contact' ? { ...r, id: normalizePhone(r.id) } : r));
+
 export const scheduleSchema = z
   .object({
     title: text(LIMITS.title, 'title'),
     message: text(LIMITS.message, 'message'),
     contactName: z.string().trim().max(LIMITS.contactName, `contactName no puede superar ${LIMITS.contactName} caracteres`).default(''),
-    contactNumber: phoneSchema,
+    // Con `recipients` (web) no hace falta; la app antigua solo envía contactNumber/contactName.
+    contactNumber: z.unknown().optional(),
+    recipients: z
+      .array(recipientSchema, 'recipients debe ser una lista')
+      .min(1, 'Elige al menos un destinatario')
+      .max(MAX_RECIPIENTS, `Máximo ${MAX_RECIPIENTS} destinatarios por recordatorio`)
+      .refine((l) => new Set(l.map((r) => `${r.type}:${r.id}`)).size === l.length, 'Hay destinatarios repetidos')
+      .optional(),
     scheduleDate: z
       .string('scheduleDate es obligatorio')
       .refine((v) => !Number.isNaN(Date.parse(v)), 'scheduleDate debe ser una fecha ISO válida')
@@ -84,9 +108,29 @@ export const scheduleSchema = z
       .max(LIMITS.variants, `Máximo ${LIMITS.variants} variantes`)
       .optional(),
   })
-  .refine((v) => v.repeatType !== 'custom' || v.weekDays.length > 0, {
-    message: "repeatType 'custom' requiere al menos un día (weekDays)",
-    path: ['weekDays'],
+  .superRefine((v, ctx) => {
+    if (v.repeatType === 'custom' && v.weekDays.length === 0) {
+      ctx.addIssue({ code: 'custom', message: "repeatType 'custom' requiere al menos un día (weekDays)", path: ['weekDays'] });
+    }
+    if (!v.recipients) {
+      const n = phoneSchema.safeParse(v.contactNumber);
+      if (!n.success) {
+        ctx.addIssue({
+          code: 'custom',
+          message: v.contactNumber === undefined ? 'Elige al menos un destinatario' : 'Número inválido',
+          path: ['contactNumber'],
+        });
+      }
+    }
+  })
+  // El primer destinatario es también contactNumber/contactName (compatibilidad con la app).
+  .transform(({ contactNumber, ...v }) => {
+    const first = v.recipients?.[0];
+    return {
+      ...v,
+      contactNumber: first ? first.id : (phoneSchema.parse(contactNumber) as string),
+      contactName: first ? first.name : v.contactName,
+    };
   });
 
 export const enabledSchema = z.object({ enabled: z.boolean('enabled debe ser boolean') });

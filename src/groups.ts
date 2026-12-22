@@ -41,6 +41,13 @@ async function load(userId: string, instanceName: string): Promise<Entry> {
     sendable: new Set(groups.map((g) => g.id)),
     known: new Set(raw.map((g) => g.id)),
   };
+  console.log(
+    `[groups] Evolution devolvió ${raw.length} grupo(s); disponibles para escribir: ${groups.length}; ` +
+      `dueño identificado: ${ownerJid ? 'sí' : 'no'}`
+  );
+  // Una lista vacía casi siempre es WhatsApp todavía sincronizando (p. ej. tras reconectar):
+  // no se guarda, para que la próxima consulta vuelva a preguntar en vez de ocultar los grupos 10 min.
+  if (raw.length === 0) return entry;
   if (cache.size >= MAX_USERS) cache.delete(cache.keys().next().value!);
   cache.set(userId, entry);
   return entry;

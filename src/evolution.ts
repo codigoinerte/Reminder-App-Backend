@@ -207,5 +207,7 @@ export async function fetchGroups(instanceName: string): Promise<RawGroup[]> {
   const res = await evo<any>(
     `/group/fetchAllGroups/${encodeURIComponent(instanceName)}?getParticipants=true`
   );
-  return Array.isArray(res) ? res : [];
+  // Una respuesta que no es lista no es «cero grupos»: es un fallo (se avisa como 503).
+  if (!Array.isArray(res)) throw new Error('Respuesta inesperada de Evolution al listar grupos');
+  return res;
 }

@@ -63,6 +63,15 @@ describe('caché', () => {
     expect(evolution.fetchGroups).toHaveBeenCalledTimes(2);
   });
 
+  it('una lista vacía (WhatsApp aún sincronizando) no se cachea: la siguiente consulta vuelve a preguntar', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.mocked(evolution.fetchGroups).mockResolvedValueOnce([]);
+    expect(await getSendableGroups('u1', 'inst')).toEqual([]);
+    expect(await getSendableGroups('u1', 'inst')).toHaveLength(3); // ya sincronizó
+    expect(evolution.fetchGroups).toHaveBeenCalledTimes(2);
+    expect(checkGroup('u1', '120363000000000001@g.us')).toBe('ok');
+  });
+
   it('un error no se cachea', async () => {
     vi.mocked(evolution.fetchGroups).mockRejectedValueOnce(new Error('Connection Closed'));
     await expect(getSendableGroups('u1', 'inst')).rejects.toThrow();

@@ -31,7 +31,7 @@ enviando un solo destinatario (`contactNumber`) y funciona igual.
 
 ## Requisitos
 
-- Node 20+ (la imagen usa Node 20).
+- Node 20+ (la imagen de Docker usa Node 22).
 - **Postgres.** En producción es el contenedor interno `appdb` del
   `docker-compose.yml` (ver `DEPLOY.md`); en desarrollo puede ser ese mismo
   contenedor, Neon (https://neon.tech) u otra instancia local.

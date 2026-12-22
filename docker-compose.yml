@@ -62,6 +62,8 @@ services:
       # Orígenes web permitidos por CORS, separados por coma (p. ej. el dominio de la web).
       # Vacío = cualquier origen. La app móvil no usa CORS.
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # Máximo de destinatarios por recordatorio (1 a 10).
+      MAX_RECIPIENTS: ${MAX_RECIPIENTS:-5}
     depends_on:
       - evolution
       - appdb

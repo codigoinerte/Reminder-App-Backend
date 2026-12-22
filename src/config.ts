@@ -63,7 +63,25 @@ export const config = {
 
   // Cada cuánto corre el scheduler (cron). Por defecto cada minuto.
   cronExpression: process.env.CRON_EXPRESSION ?? '* * * * *',
+
+  // Máximo de destinatarios (personas y grupos) por recordatorio. Tope 10: la ventana de
+  // reparto es de 5 min con al menos 20 s entre envíos, y más destinatarios no cabrían.
+  maxRecipients: intInRange('MAX_RECIPIENTS', 5, 1, 10),
 };
+
+/**
+ * Entero opcional del entorno, validado en un rango. Un valor inválido detiene el arranque
+ * (mejor eso que un límite absurdo en silencio).
+ */
+function intInRange(name: string, fallback: number, min: number, max: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < min || n > max) {
+    throw new Error(`${name} debe ser un entero entre ${min} y ${max} (recibido: "${raw}").`);
+  }
+  return n;
+}
 
 /** Construye el nombre de instancia de Evolution para un número dado. */
 export function instanceNameFor(phone: string): string {

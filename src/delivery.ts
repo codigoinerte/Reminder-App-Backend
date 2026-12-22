@@ -17,8 +17,6 @@ export const RETRY_DELAY_SEC = 2 * 60;
  * llegaría una avalancha de mensajes viejos).
  */
 export const MAX_LATE_MIN = 120;
-/** Máximo de destinatarios por recordatorio. */
-export const MAX_RECIPIENTS = 5;
 
 /**
  * Instantes de envío (segundos desde la hora del recordatorio) para `n` destinatarios, en

@@ -5,8 +5,7 @@
  * Los límites coinciden con reminder-web/src/lib/limits.ts.
  */
 import { z } from 'zod';
-import { normalizePhone } from './config.js';
-import { MAX_RECIPIENTS } from './delivery.js';
+import { config, normalizePhone } from './config.js';
 import { isCommonPassword, PASSWORD_MAX_BYTES, PASSWORD_MIN } from './security/passwords.js';
 
 export const LIMITS = {
@@ -76,7 +75,7 @@ export const scheduleSchema = z
     recipients: z
       .array(recipientSchema, 'recipients debe ser una lista')
       .min(1, 'Elige al menos un destinatario')
-      .max(MAX_RECIPIENTS, `Máximo ${MAX_RECIPIENTS} destinatarios por recordatorio`)
+      .max(config.maxRecipients, `Máximo ${config.maxRecipients} destinatarios por recordatorio`)
       .refine((l) => new Set(l.map((r) => `${r.type}:${r.id}`)).size === l.length, 'Hay destinatarios repetidos')
       .optional(),
     scheduleDate: z

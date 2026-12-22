@@ -522,6 +522,13 @@ describe('varios destinatarios y grupos', () => {
     expect((await post({ recipients: [rec({ type: 'canal' })] })).status).toBe(400);
   });
 
+  it('GET /schedules/limits informa el máximo configurado (la web lo usa para su selector)', async () => {
+    expect((await request(app).get('/schedules/limits')).status).toBe(401);
+    const res = await request(app).get('/schedules/limits').set(auth());
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ maxRecipients: 5 });
+  });
+
   it('la app antigua (solo contactNumber) sigue funcionando y no manda recipients', async () => {
     const res = await post({ contactNumber: '999111222', contactName: 'Mamá' });
     expect(res.status).toBe(201);

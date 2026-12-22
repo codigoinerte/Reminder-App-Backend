@@ -7,6 +7,7 @@
 import { Router } from 'express';
 import * as repo from '../repository.js';
 import { requireAuth, type AuthedRequest } from '../auth.js';
+import { config } from '../config.js';
 import { checkGroup } from '../groups.js';
 import { apiLimiter, writeLimiter } from '../middleware/rateLimit.js';
 import { enabledSchema, parse, scheduleSchema } from '../validation.js';
@@ -32,6 +33,11 @@ function groupError(userId: string, recipients: ScheduleInput['recipients']): st
   }
   return null;
 }
+
+/** Límites que la web necesita conocer (se configuran en el .env del servidor). */
+schedulesRouter.get('/limits', (_req, res) => {
+  res.json({ maxRecipients: config.maxRecipients });
+});
 
 schedulesRouter.get('/', async (req: AuthedRequest, res) => {
   res.json(await repo.listSchedules(req.userPhone!));

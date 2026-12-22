@@ -1,8 +1,23 @@
+# Nada de esto entra al contexto de build (más rápido y sin secretos).
 node_modules
+dist
+coverage
 npm-debug.log
 .env
 .env.*
 !.env.example
-README.md
 .git
 .gitignore
+
+# Documentación y despliegue: no hacen falta dentro de la imagen.
+README.md
+DEPLOY.md
+Dockerfile
+docker-compose.yml
+apache-backend.conf.example
+
+# Dumps con datos reales y pruebas.
+*.sql
+vitest.config.ts
+**/*.test.ts
+src/test

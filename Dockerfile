@@ -1,20 +1,48 @@
-# Backend WhatsApp Scheduler — imagen de producción.
-# Corre con tsx (ejecuta TypeScript directo, sin paso de build), igual que en dev.
-FROM node:22-alpine
+# syntax=docker/dockerfile:1
+#
+# Backend WhatsApp Scheduler — imagen de producción en 3 etapas.
+#
+#   deps     solo dependencias de PRODUCCIÓN (sin typescript, vitest, tsx…).
+#   build    instala todo y compila TypeScript a JavaScript (dist/).
+#   runtime  node:alpine + node_modules de producción + dist/. Nada de código fuente,
+#            compilador ni herramientas de desarrollo; corre como usuario `node`.
+#
+# Las etapas deps y build se cachean por separado: si solo cambias código, no se
+# vuelven a descargar las dependencias.
 
+ARG NODE_VERSION=22
+
+FROM node:${NODE_VERSION}-alpine AS base
 WORKDIR /app
 
-# Instala dependencias primero para aprovechar la cache de capas.
-# Incluimos devDependencies porque tsx vive ahí y lo usamos para arrancar.
+# ---- deps: dependencias de producción ----
+FROM base AS deps
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev
 
-# Código fuente.
-COPY tsconfig.json ./
+# ---- build: compila TypeScript ----
+FROM base AS build
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
+RUN npm run build
+
+# ---- runtime: lo mínimo para ejecutar ----
+FROM base AS runtime
+ENV NODE_ENV=production
+COPY --from=deps  --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/dist ./dist
+COPY --chown=node:node package.json ./
+
+# Sin privilegios de root dentro del contenedor.
+USER node
 
 # El puerto real lo define PORT en el entorno; 3000 por defecto.
 EXPOSE 3000
 
-# Arranca el servidor (config.ts lee las variables de entorno inyectadas por compose).
-CMD ["npm", "run", "start"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- "http://127.0.0.1:${PORT:-3000}/health" >/dev/null || exit 1
+
+# Migración (una vez): docker compose run --rm backend npm run migrate:prod
+CMD ["node", "dist/index.js"]

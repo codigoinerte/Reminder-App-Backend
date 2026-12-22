@@ -21,10 +21,27 @@
 # Arranque:  docker compose up -d --build
 # Migración: docker compose run --rm backend npm run migrate   (una vez)
 
+# Rotación de logs de todos los contenedores: sin esto el log JSON de Docker crece sin tope
+# y puede llenar el disco del VPS.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   backend:
-    build: .
+    build:
+      context: .
+      target: runtime
     restart: unless-stopped
+    # init: un PID 1 mínimo que reenvía señales y recoge procesos zombi.
+    init: true
+    # El backend usa ~110 MiB; el tope evita que una fuga tumbe el VPS entero.
+    mem_limit: 256m
+    # Tiempo para el cierre ordenado (src/index.ts atiende SIGTERM).
+    stop_grace_period: 15s
+    logging: *default-logging
     # Publicado SOLO en localhost: Apache (en el host) lo alcanza por
     # 127.0.0.1:7002 y hace de reverse proxy con HTTPS hacia
     # https://reminderapp.tester.org.pe. No queda abierto a internet.
@@ -50,6 +67,7 @@ services:
       - appdb
 
   appdb:
+    logging: *default-logging
     image: postgres:16-alpine
     restart: unless-stopped
     # INTERNO: sin 'ports', solo el backend lo alcanza por la red de Docker.
@@ -61,6 +79,7 @@ services:
       - app_pgdata:/var/lib/postgresql/data
 
   evolution:
+    logging: *default-logging
     # Imagen mantenida (la antigua atendai/* quedó abandonada y su Baileys
     # desfasado provoca "Connection Failure" sin generar el pairing code).
     image: evoapicloud/evolution-api:v2.3.7
@@ -108,6 +127,7 @@ services:
       - evolution_redis
 
   evolution_db:
+    logging: *default-logging
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -118,6 +138,7 @@ services:
       - evolution_pgdata:/var/lib/postgresql/data
 
   evolution_redis:
+    logging: *default-logging
     image: redis:7-alpine
     restart: unless-stopped
     volumes:

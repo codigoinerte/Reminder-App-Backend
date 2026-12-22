@@ -15,9 +15,19 @@ if (config.corsOrigins.length === 0) {
 
 // 0.0.0.0 = escucha en todas las interfaces, para que el emulador o un
 // teléfono físico (APK) puedan alcanzarlo por la IP LAN del PC.
-app.listen(config.port, '0.0.0.0', () => {
+const server = app.listen(config.port, '0.0.0.0', () => {
   console.log(`🚀 Backend escuchando en el puerto ${config.port}`);
   console.log(`   Local:  http://localhost:${config.port}`);
   console.log(`   Red:    http://<IP-LAN-de-tu-PC>:${config.port}`);
   startScheduler();
 });
+
+// Cierre ordenado: `docker stop` envía SIGTERM; dejamos terminar las peticiones en curso
+// en vez de esperar los 10 s y recibir SIGKILL.
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, () => {
+    console.log(`[api] ${signal} recibido, cerrando…`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 8000).unref();
+  });
+}

@@ -119,7 +119,7 @@ Crea el esquema (tablas `users`, `schedules`, `schedule_times` + columnas). Es
 idempotente: se puede correr varias veces.
 
 ```bash
-docker compose run --rm backend npm run migrate
+docker compose run --rm backend npm run migrate:prod
 ```
 
 ---
@@ -161,7 +161,7 @@ docker compose build backend
 
 # 5) Migración idempotente: crea schedule_times + columnas nuevas y genera
 #    una fila hija por cada schedule existente.
-docker compose run --rm backend npm run migrate
+docker compose run --rm backend npm run migrate:prod
 
 # 6) Verificar los conteos (deben coincidir con lo que tenías en Neon).
 docker compose exec appdb psql -U app -d reminders \
@@ -229,7 +229,27 @@ docker compose up -d --build backend
 ```
 
 > Esta versión añade columnas para recuperar la contraseña: tras reconstruir, corre la
-> migración (idempotente) con `docker compose run --rm backend npm run migrate`.
+> migración (idempotente) con `docker compose run --rm backend npm run migrate:prod`.
+
+### Imagen Docker (ligera)
+
+El `Dockerfile` tiene 3 etapas: `deps` (solo dependencias de producción), `build` (compila
+TypeScript a `dist/`) y `runtime` (node:alpine + `node_modules` de producción + `dist/`).
+La imagen final no lleva código fuente, compilador, `tsx` ni vitest, corre como usuario
+`node` (sin root) y se ejecuta con `node dist/index.js`.
+
+| | Antes | Ahora |
+|---|---|---|
+| Imagen del backend | 349 MB | 178 MB (de los cuales 168 MB son Node) |
+| `node_modules` | 135 MB | 15 MB |
+| RAM del backend | ~113 MiB | ~46 MiB |
+
+Además: `HEALTHCHECK` (`docker compose ps` muestra `healthy`), `init: true`, tope de memoria
+de 256 MB para el backend, cierre ordenado con SIGTERM (`docker stop` tarda menos de 1 s) y
+rotación de logs (10 MB × 3 por contenedor) para que no llenen el disco.
+
+En desarrollo local nada cambia: `npm run dev`, `npm start` y `npm run migrate` siguen usando
+`tsx`. Los scripts `build`, `start:prod` y `migrate:prod` son los de la imagen compilada.
 
 ### Seguridad de la API
 
@@ -316,7 +336,7 @@ WhatsApp desde cero: `docker compose down && docker volume rm backend_evolution_
 
 Estás corriendo la imagen VIEJA del backend (con el driver de Neon). `docker
 compose run` no reconstruye sola. Corre `docker compose build backend` antes de
-`docker compose run --rm backend npm run migrate`.
+`docker compose run --rm backend npm run migrate:prod`.
 
 ### `pg_dump: server version mismatch`
 

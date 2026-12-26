@@ -9,7 +9,7 @@ import * as evolution from '../evolution.js';
 import type { UserRecord } from '../usersRepo.js';
 import * as repo from './aiRepo.js';
 import * as auto from './autoRepo.js';
-import { BOT_MARK, checkReply, looksLikeApiKey } from './guard.js';
+import { checkReply, looksLikeApiKey, markBot } from './guard.js';
 import type { ContactMessage } from './incoming.js';
 import { contactContent, contactPrompt, MAX_QUESTION_CHARS, newCanary } from './prompt.js';
 import { AiError, chat } from './providers.js';
@@ -58,7 +58,7 @@ export async function handleContactMessage(
 }
 
 async function send(user: UserRecord, phone: string, text: string): Promise<void> {
-  const id = await evolution.sendReply(user.instanceName, phone, BOT_MARK + text);
+  const id = await evolution.sendReply(user.instanceName, phone, markBot(text));
   if (id) await repo.markSeen(user.id, id);
 }
 

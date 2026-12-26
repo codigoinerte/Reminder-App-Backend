@@ -4,7 +4,7 @@
  * respuestas automáticas). Lo demás se descarta: ni se guarda, ni se registra, ni llega a la IA.
  */
 import { z } from 'zod';
-import { BOT_MARK } from './guard.js';
+import { isBotText } from './guard.js';
 import { MAX_QUOTED_CHARS } from './prompt.js';
 
 const str = (max: number) => z.string().max(max);
@@ -91,7 +91,7 @@ export function toSelfMessage(
 
   const message = obj(item.message);
   const text = textOf(message).slice(0, MAX_TEXT_CHARS);
-  if (text.startsWith(BOT_MARK)) return null;
+  if (isBotText(text)) return null;
 
   const context =
     obj(item.contextInfo) ??
@@ -137,7 +137,7 @@ export function toContactMessage(item: z.infer<typeof itemSchema>, ownPhone: str
   const message = obj(item.message);
   if (!message || !CONTENT.some((k) => message[k])) return null;
   const text = textOf(message).slice(0, MAX_TEXT_CHARS);
-  if (text.startsWith(BOT_MARK)) return null;
+  if (isBotText(text)) return null;
   return { id: key.id, phone, fromMe: key.fromMe, text };
 }
 

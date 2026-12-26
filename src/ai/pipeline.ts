@@ -13,7 +13,7 @@ import * as repo from './aiRepo.js';
 import { handleContactMessage } from './auto.js';
 import * as auto from './autoRepo.js';
 import { parseCommand, type Command } from './commands.js';
-import { BOT_MARK, checkReply, looksLikeApiKey } from './guard.js';
+import { checkReply, looksLikeApiKey, markBot } from './guard.js';
 import { describeEvent, readEvent, toContactMessage, toSelfMessage, type SelfMessage } from './incoming.js';
 import { newCanary, systemPrompt, userContent } from './prompt.js';
 import { AI_ERROR_TEXT, AiError, chat, PROVIDER_NAMES } from './providers.js';
@@ -52,7 +52,7 @@ async function send(user: UserRecord, text: string, msg?: SelfMessage): Promise<
   const id = await evolution.sendReply(
     user.instanceName,
     user.phone,
-    BOT_MARK + text,
+    markBot(text),
     msg ? { id: msg.id, remoteJid: msg.remoteJid, text: msg.text } : undefined
   );
   if (id) await repo.markSeen(user.id, id);
@@ -227,7 +227,7 @@ async function ask(ctx: Ctx, question: string, sessionId: string | null): Promis
 export async function closeIdle(now: Date = new Date()): Promise<void> {
   for (const s of await repo.closeIdleSessions(now)) {
     try {
-      await evolution.sendReply(s.instanceName, s.phone, BOT_MARK + TEXT.idle);
+      await evolution.sendReply(s.instanceName, s.phone, markBot(TEXT.idle));
     } catch {
       // WhatsApp desconectado: la conversación ya se borró, que es lo importante.
       console.warn('[ai] no se pudo avisar el cierre por inactividad');

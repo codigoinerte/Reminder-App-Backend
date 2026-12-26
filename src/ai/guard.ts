@@ -11,8 +11,28 @@
 const INVISIBLE = /[\u{E0000}-\u{E007F}\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u00AD]/gu;
 const CONTROLS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
-/** Marca invisible con la que empieza todo mensaje del bot: si volviera por el webhook, se ignora. */
+/** Marca invisible que lleva todo mensaje del bot: si volviera por el webhook, se ignora. */
 export const BOT_MARK = '\u2063\u2064\u2063';
+
+/**
+ * Pone la marca donde no estorbe: pegada a un «_» o «*», WhatsApp en el celular deja de aplicar la
+ * cursiva o la negrita (en la web sí funciona), y pegada a un enlace podría romperlo. Por eso va
+ * tras el primer espacio seguido de una letra.
+ */
+export function markBot(text: string): string {
+  if (text.startsWith('/')) return BOT_MARK + text;
+  const at = text.search(/\s(?=\p{L})(?!https?:|www\.)/iu);
+  return at < 0 ? `${text} ${BOT_MARK}` : text.slice(0, at + 1) + BOT_MARK + text.slice(at + 1);
+}
+
+/** Solo si la marca está donde la pone markBot: pegar un texto del bot tras «/chat» sigue valiendo. */
+export function isBotText(text: string): boolean {
+  if (text.startsWith(BOT_MARK)) return true;
+  const at = text.indexOf(BOT_MARK);
+  if (at < 0 || text.startsWith('/')) return false;
+  const clean = text.slice(0, at) + text.slice(at + BOT_MARK.length);
+  return markBot(clean) === text || markBot(clean.trimEnd()) === text;
+}
 
 export function stripInvisible(text: string): string {
   return text.replace(INVISIBLE, '').replace(CONTROLS, '');

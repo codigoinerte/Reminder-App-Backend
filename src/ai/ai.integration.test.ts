@@ -38,7 +38,7 @@ let n = 0;
 const modelSays = (text: string) =>
   provider.mockImplementation(async () => new Response(JSON.stringify({ choices: [{ message: { content: text }, finish_reason: 'stop' }] })));
 const sentToModel = (i = -1) => JSON.parse(provider.mock.calls.at(i)![1].body);
-const replies = () => vi.mocked(evolution.sendReply).mock.calls.map((c) => ({ to: c[1], text: c[2].replace(BOT_MARK, ''), quoted: c[3], instance: c[0] }));
+const replies = () => vi.mocked(evolution.sendReply).mock.calls.map((c) => ({ to: c[1], text: c[2].replace(BOT_MARK, '').trimEnd(), quoted: c[3], instance: c[0] }));
 const last = () => replies().at(-1)?.text;
 
 const event = (text: string, over: any = {}, phone = ME) => ({

@@ -136,6 +136,8 @@ sale de la base de datos. Mantener esto en las fases 2 a 4:
   esos mensajes solo aceptan comandos explícitos.
 - **Expresiones regulares:** una versión inicial del filtro de enlaces podía congelar el proceso
   entero con un texto preparado. Las repeticiones deben ir acotadas; hay una prueba de tiempo.
+- **Marca invisible del bot:** pegada a un `_` o `*`, el celular no aplica la cursiva ni la negrita, aunque
+  la web sí. `markBot` la pone tras el primer espacio seguido de una letra.
 - **Vista previa de enlaces:** se envía `linkPreview: false`, porque si no Evolution abriría por su
   cuenta los enlaces que escriba la IA.
 - **Errores de proveedores:** OpenAI repite la API key en su mensaje de error. Nunca mostrarlos ni

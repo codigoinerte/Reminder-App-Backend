@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOT_MARK, checkReply, LINK_REMOVED, looksLikeApiKey, looksLikeInjection, MAX_REPLY_CHARS, removeUnknownLinks, stripInvisible } from './guard.js';
+import { BOT_MARK, LINK_REMOVED, MAX_REPLY_CHARS, checkReply, isBotText, looksLikeApiKey, looksLikeInjection, markBot, removeUnknownLinks, stripInvisible } from './guard.js';
 import { systemPrompt, userContent } from './prompt.js';
 
 const CANARY = 'abc123def4567890';
@@ -106,4 +106,23 @@ describe('API keys pegadas en el chat', () => {
     expect(looksLikeApiKey(`mi clave es ${k}`)).toBe(true)
   );
   it('no confunde texto normal', () => expect(looksLikeApiKey('un sk-ate y el AIzawa')).toBe(false));
+});
+
+describe('marca del bot', () => {
+  const M = BOT_MARK;
+  it('no queda pegada a cursivas, negritas ni enlaces', () => {
+    expect(markBot('_Respuesta automática con IA_')).toBe(`_Respuesta ${M}automática con IA_`);
+    expect(markBot('1. *Ana* llega')).toBe(`1. *Ana* ${M}llega`);
+    expect(markBot('Mira https://a.pe/x ahora')).toBe(`Mira https://a.pe/x ${M}ahora`);
+    expect(markBot('*Listo*')).toBe(`*Listo* ${M}`);
+    for (const t of ['_a b_', '*a* _b_', '_x_', 'a\n_b c_']) expect(markBot(t)).not.toMatch(new RegExp(`${M}[_*~]|[_*~]${M}`));
+  });
+  it('se reconoce siempre lo que escribió el bot', () => {
+    for (const t of ['_a b_', 'hola', '/endai', '1. *Ana* llega', '*Listo*', '🙂', 'a\nb']) expect(isBotText(markBot(t)), t).toBe(true);
+    expect(isBotText(`${M}formato anterior`)).toBe(true);
+  });
+  it('no descarta lo que escribe una persona, aunque pegue un texto del bot', () => {
+    expect(isBotText('hola a todos')).toBe(false);
+    expect(isBotText(`/chat resume: ${markBot('_Respuesta automática con IA_')}`)).toBe(false);
+  });
 });

@@ -1,13 +1,18 @@
 /**
- * Se carga antes que Evolution (NODE_OPTIONS=--require). La versión 2.3.7 hace
- * `console.log(mensaje)` con CADA mensaje recibido, sin importar LOG_LEVEL: el contenido de los
- * chats quedaba en los logs de Docker. Aquí se omiten solo esos objetos; los errores y avisos
- * siguen saliendo.
+ * Se carga antes que Evolution (NODE_OPTIONS=--require). Evita que lleguen a los logs de Docker,
+ * sin importar LOG_LEVEL, dos cosas que la versión 2.3.7 imprime con `console`:
+ *  - CADA mensaje recibido (`console.log(mensaje)`): el contenido de los chats.
+ *  - Las sesiones de cifrado que cierra libsignal (`console.info('Closing session:', sesión)`),
+ *    con sus claves privadas.
+ * Los errores y avisos siguen saliendo.
  */
-const isMessage = (v) =>
-  v !== null && typeof v === 'object' && v.key !== null && typeof v.key === 'object' && 'remoteJid' in v.key;
+const isObject = (v) => v !== null && typeof v === 'object';
+const isMessage = (v) => isObject(v) && isObject(v.key) && 'remoteJid' in v.key;
+const isSession = (v) => isObject(v) && ('currentRatchet' in v || '_chains' in v);
 
-const log = console.log.bind(console);
-console.log = (...args) => {
-  if (!args.some(isMessage)) log(...args);
-};
+for (const method of ['log', 'info', 'warn', 'error', 'debug']) {
+  const original = console[method].bind(console);
+  console[method] = (...args) => {
+    if (!args.some((v) => isMessage(v) || isSession(v))) original(...args);
+  };
+}

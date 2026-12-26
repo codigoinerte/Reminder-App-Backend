@@ -113,6 +113,8 @@ sale de la base de datos. Mantener esto en las fases 2 a 4:
 
 ## Hallazgos que conviene recordar
 
+- **Evolution también imprime claves privadas de sesión** (libsignal, `Closing session`). Las oculta el
+  mismo filtro, `evolution/quiet-messages.cjs`. Los logs anteriores a desplegarlo las conservan.
 - **Evolution 2.3.7 imprime cada mensaje recibido** (`console.log`), aunque `LOG_LEVEL` no lo pida.
   Comprobado en la imagen de producción. Ya ocurría antes de la IA. `evolution/quiet-messages.cjs`
   lo evita, pero hay que **recrear el contenedor `evolution`** para que se aplique.

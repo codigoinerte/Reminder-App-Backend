@@ -107,3 +107,29 @@ export function toSelfMessage(
     certain: trustLid || key.addressingMode !== 'lid',
   };
 }
+
+/**
+ * Descripción de un aviso para diagnosticar (AI_DEBUG). Solo categorías: ni texto, ni números,
+ * ni identificadores.
+ */
+export function describeEvent(body: unknown, ownPhone: string | null, now: Date): string {
+  const data = obj(obj(body)?.data);
+  const key = obj(data?.key);
+  const kind = (jid: unknown) => {
+    if (typeof jid !== 'string') return 'ninguno';
+    if (ownPhone && jid.split(/[@:]/)[0] === ownPhone) return 'yo';
+    return /@(lid|g\.us|s\.whatsapp\.net|broadcast|newsletter)$/.exec(jid)?.[1] ?? 'otro';
+  };
+  const message = obj(data?.message);
+  const age = Math.round(now.getTime() / 1000 - Number(data?.messageTimestamp));
+  return JSON.stringify({
+    esquema: readEvent(body) ? 'ok' : 'no reconocido',
+    mio: key?.fromMe === true,
+    chat: kind(key?.remoteJid),
+    alterno: kind(key?.remoteJidAlt),
+    modo: key?.addressingMode === 'lid' || key?.addressingMode === 'pn' ? key.addressingMode : 'ninguno',
+    tipos: Object.keys(message ?? {}).filter((k) => /^[a-zA-Z0-9]{1,40}$/.test(k)),
+    comando: /^\s*\//.test(textOf(message)),
+    segundos: Number.isFinite(age) ? age : null,
+  });
+}

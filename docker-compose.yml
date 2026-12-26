@@ -69,6 +69,7 @@ services:
       SECRETS_MASTER_KEY: ${SECRETS_MASTER_KEY:-}
       EVOLUTION_WEBHOOK_SECRET: ${EVOLUTION_WEBHOOK_SECRET:-}
       AI_TRUST_LID_SELF_CHAT: ${AI_TRUST_LID_SELF_CHAT:-false}
+      AI_DEBUG: ${AI_DEBUG:-false}
     depends_on:
       - evolution
       - appdb
@@ -123,7 +124,8 @@ services:
       LOG_COLOR: "false"
       LOG_BAILEYS: error
       # Evolution imprime cada mensaje recibido aunque LOG_LEVEL no lo pida: esto lo evita.
-      NODE_OPTIONS: --require=/opt/quiet-messages.cjs
+      # patch-baileys: sin él, un aviso atrasado defectuoso deja de recibir mensajes hasta reiniciar.
+      NODE_OPTIONS: --require=/opt/quiet-messages.cjs --require=/opt/patch-baileys.cjs
       # Cache en Redis.
       CACHE_REDIS_ENABLED: "true"
       CACHE_REDIS_URI: redis://evolution_redis:6379/0
@@ -132,6 +134,7 @@ services:
     volumes:
       - evolution_instances:/evolution/instances
       - ./evolution/quiet-messages.cjs:/opt/quiet-messages.cjs:ro
+      - ./evolution/patch-baileys.cjs:/opt/patch-baileys.cjs:ro
     depends_on:
       - evolution_db
       - evolution_redis

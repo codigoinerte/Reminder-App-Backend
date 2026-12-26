@@ -12,7 +12,7 @@ import type { UserRecord } from '../usersRepo.js';
 import * as repo from './aiRepo.js';
 import { parseCommand, type Command } from './commands.js';
 import { BOT_MARK, checkReply, looksLikeApiKey } from './guard.js';
-import { readEvent, toSelfMessage, type SelfMessage } from './incoming.js';
+import { describeEvent, readEvent, toSelfMessage, type SelfMessage } from './incoming.js';
 import { newCanary, systemPrompt, userContent } from './prompt.js';
 import { AI_ERROR_TEXT, AiError, chat, PROVIDER_NAMES } from './providers.js';
 
@@ -59,6 +59,11 @@ async function send(user: UserRecord, text: string, msg?: SelfMessage): Promise<
 /** Punto de entrada del webhook (la ruta ya comprobó el secreto de la instancia). */
 export async function handleEvent(body: unknown, now: Date = new Date()): Promise<void> {
   const event = readEvent(body);
+  if (config.ai.debug) {
+    const name = (body as { instance?: unknown })?.instance;
+    const owner = typeof name === 'string' ? await users.getByInstanceName(name) : null;
+    console.log('[ai/debug]', describeEvent(body, owner?.phone ?? null, now));
+  }
   if (!event) return;
   const user = await users.getByInstanceName(event.instance);
   if (!user) return;

@@ -77,6 +77,16 @@ sale de la base de datos. Mantener esto en las fases 2 a 4:
 - **Evolution 2.3.7 imprime cada mensaje recibido** (`console.log`), aunque `LOG_LEVEL` no lo pida.
   Comprobado en la imagen de producción. Ya ocurría antes de la IA. `evolution/quiet-messages.cjs`
   lo evita, pero hay que **recrear el contenedor `evolution`** para que se aplique.
+- **Baileys 7.0.0-rc.9 puede dejar de recibir tras un rato desconectado**, aunque figure conectado y
+  siga enviando. Son dos fallos: un aviso atrasado defectuoso corta la cola, y solo se pide un lote de
+  100 atrasados. Visto en la instalación local tras días apagada: 2676 pendientes.
+  `evolution/patch-baileys.cjs` corrige ambos (el segundo, según la
+  [corrección oficial](https://github.com/WhiskeySockets/Baileys/pull/3014)). Quitarlo cuando
+  Evolution incluya un Baileys corregido. En los logs, `patch-baileys … no aplicable` indica que la
+  versión cambió y hay que revisarlo.
+- **Si la IA no contesta**, activa `AI_DEBUG=true` y recrea `backend`: registra la forma de cada aviso
+  (de qué tipo de chat viene, si es tuyo, si es un comando, cuántos segundos tiene), nunca el texto
+  ni los números. Sin avisos, el problema está en Evolution. Apagar al terminar.
 - **`@lid` y el chat propio:** Baileys 7.0.0-rc.9 saca `remoteJidAlt` del emisor y Evolution lo pone
   como chat. En teoría, un mensaje tuyo a otra persona podría parecer de tu propio chat. Por eso, con
   `AI_TRUST_LID_SELF_CHAT=false`, esos mensajes solo aceptan comandos explícitos.

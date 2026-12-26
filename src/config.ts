@@ -80,12 +80,14 @@ export type AiConfig = {
   /** Dirección del backend VISTA DESDE Evolution (red interna de Docker). */
   webhookUrl: string;
   trustLidSelfChat: boolean;
+  /** Registra la FORMA de cada aviso (nunca texto ni números) para diagnosticar. */
+  debug: boolean;
 };
 
 /** Con la IA encendida los secretos son obligatorios; apagada no se exige nada nuevo. */
 export function loadAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
   if (env.AI_ENABLED !== 'true') {
-    return { enabled: false, masterKey: Buffer.alloc(0), webhookSecret: '', webhookUrl: '', trustLidSelfChat: false };
+    return { enabled: false, masterKey: Buffer.alloc(0), webhookSecret: '', webhookUrl: '', trustLidSelfChat: false, debug: false };
   }
   const key = env.SECRETS_MASTER_KEY ?? '';
   if (!/^[0-9a-f]{64}$/i.test(key)) {
@@ -102,6 +104,7 @@ export function loadAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
     webhookUrl: env.AI_WEBHOOK_URL || 'http://backend:3000/webhook/evolution',
     // Ver incoming.ts: activar SOLO tras comprobar con mensajes reales que es seguro.
     trustLidSelfChat: env.AI_TRUST_LID_SELF_CHAT === 'true',
+    debug: env.AI_DEBUG === 'true',
   };
 }
 

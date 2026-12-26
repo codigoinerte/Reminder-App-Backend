@@ -4,7 +4,7 @@ import { loadAiConfig } from '../config.js';
 import { AI_ENV, aiOff, aiOn } from '../test/ai.js';
 import { parseCommand } from './commands.js';
 import { BOT_MARK } from './guard.js';
-import { MAX_AGE_SEC, readEvent, toSelfMessage } from './incoming.js';
+import { describeEvent, MAX_AGE_SEC, readEvent, toSelfMessage } from './incoming.js';
 import { AiError, chat, listModels, MODEL_RE, type ProviderId } from './providers.js';
 import { decrypt, encrypt, webhookSecretFor, webhookSecretMatches } from './secrets.js';
 
@@ -115,6 +115,16 @@ describe('lectura del webhook', () => {
     expect(read({ message: { ephemeralMessage: { message: { extendedTextMessage: { text: '/chat a' } } } } })?.text).toBe('/chat a');
     expect(read({ message: { imageMessage: { caption: 'pie' } } })?.text).toBe('pie');
     expect(read({ message: { audioMessage: {} } })?.text).toBe('');
+  });
+  it('el diagnóstico no contiene texto, números ni identificadores', () => {
+    const out = describeEvent(
+      { event: 'messages.upsert', instance: 'i', data: item({ key: { id: 'ID-PRIVADO', remoteJid: '51999111222@s.whatsapp.net', participant: '777@lid' }, message: { conversation: '/chat secreto', 'raro 51999111222': 1 } }) },
+      ME,
+      now
+    );
+    expect(JSON.parse(out)).toMatchObject({ esquema: 'ok', mio: true, chat: 's.whatsapp.net', comando: true, tipos: ['conversation'] });
+    expect(out).not.toMatch(/secreto|999111|PRIVADO|777|51900000001/);
+    for (const bad of [null, 'x', [], { data: [] }]) expect(() => describeEvent(bad, null, now)).not.toThrow();
   });
   it('ignora otros eventos y cuerpos mal formados sin lanzar', () => {
     for (const b of [null, [], 'x', {}, { event: 'send.message', instance: 'i', data: item() }, { event: 'messages.upsert', instance: 'i', data: { key: { id: { $ne: 1 } } } }]) {

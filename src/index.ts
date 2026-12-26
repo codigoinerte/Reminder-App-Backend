@@ -6,6 +6,7 @@
 import { config } from './config.js';
 import { createApp } from './app.js';
 import { startScheduler } from './scheduler.js';
+import { startAiJobs } from './ai/webhook.js';
 
 const app = createApp();
 
@@ -20,6 +21,7 @@ const server = app.listen(config.port, '0.0.0.0', () => {
   console.log(`   Local:  http://localhost:${config.port}`);
   console.log(`   Red:    http://<IP-LAN-de-tu-PC>:${config.port}`);
   startScheduler().catch((err) => console.error('[scheduler] no pudo iniciar:', err));
+  if (config.ai.enabled) startAiJobs();
 });
 
 // Cierre ordenado: `docker stop` envía SIGTERM; dejamos terminar las peticiones en curso

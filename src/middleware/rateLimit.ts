@@ -106,3 +106,26 @@ export const connectLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Demasiados intentos, intenta más tarde' },
 });
+
+/**
+ * Panel del asistente IA: cupos propios, para que usarlo no gaste los de /schedules y
+ * /whatsapp (que comparte la app móvil).
+ */
+export const aiLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 60,
+  keyGenerator: perUser,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiadas solicitudes, intenta en un momento' },
+});
+
+/** Probar la clave o listar modelos llama al proveedor. */
+export const aiProviderLimiter = rateLimit({
+  windowMs: WINDOW_MS,
+  limit: 30,
+  keyGenerator: perUser,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiadas pruebas, intenta más tarde' },
+});

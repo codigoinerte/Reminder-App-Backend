@@ -8,6 +8,8 @@ import { config } from './config.js';
 import { authRouter } from './routes/auth.js';
 import { schedulesRouter } from './routes/schedules.js';
 import { whatsappRouter } from './routes/whatsapp.js';
+import { aiRouter } from './routes/ai.js';
+import { webhookRouter } from './routes/webhook.js';
 
 export function createApp(corsOrigins: string[] = config.corsOrigins) {
   const app = express();
@@ -31,6 +33,10 @@ export function createApp(corsOrigins: string[] = config.corsOrigins) {
     })
   );
 
+  // Asistente IA: con AI_ENABLED apagado estas rutas no existen (404). El webhook va antes del
+  // parser general porque tiene su propio límite de tamaño.
+  if (config.ai.enabled) app.use('/webhook', webhookRouter);
+
   // Parser JSON tolerante: si el body llega vacío (un POST/DELETE sin cuerpo),
   // no intentamos parsearlo — así evitamos el 400 'entity.parse.failed'.
   const jsonParser = express.json({ limit: '16kb' });
@@ -46,6 +52,7 @@ export function createApp(corsOrigins: string[] = config.corsOrigins) {
   app.use('/auth', authRouter);
   app.use('/schedules', schedulesRouter);
   app.use('/whatsapp', whatsappRouter);
+  if (config.ai.enabled) app.use('/ai', aiRouter);
 
   // Manejador de errores centralizado (Express 5 propaga errores async).
   // Nunca devuelve err.message al cliente — puede exponer detalles internos.

@@ -1,0 +1,109 @@
+/**
+ * Lee el evento `messages.upsert` de Evolution y decide si es un mensaje del usuario en el chat
+ * CONSIGO MISMO. Todo lo demás se descarta aquí: ni se guarda, ni se registra, ni llega a la IA.
+ */
+import { z } from 'zod';
+import { BOT_MARK } from './guard.js';
+import { MAX_QUOTED_CHARS } from './prompt.js';
+
+const str = (max: number) => z.string().max(max);
+
+const itemSchema = z.object({
+  key: z.object({
+    id: str(200).min(1),
+    remoteJid: str(200),
+    fromMe: z.boolean(),
+    remoteJidAlt: str(200).nullish(),
+    addressingMode: str(20).nullish(),
+  }),
+  message: z.record(z.string(), z.unknown()).nullish(),
+  contextInfo: z.record(z.string(), z.unknown()).nullish(),
+  messageTimestamp: z.coerce.number(),
+});
+
+const eventSchema = z.object({
+  event: z.literal('messages.upsert'),
+  instance: str(200).min(1),
+  data: z.union([itemSchema, z.array(itemSchema).max(50)]),
+});
+
+export type SelfMessage = {
+  id: string;
+  remoteJid: string;
+  /** Texto escrito por el usuario; vacío si es una imagen, audio, etc. sin pie. */
+  text: string;
+  /** Texto del mensaje citado, si lo hay. */
+  quoted: string | null;
+  /** Citó algo sin texto (imagen, audio, documento…). */
+  quotedUnsupported: boolean;
+  /**
+   * false = podría ser un mensaje a OTRA persona. Con direccionamiento @lid, Baileys 7.0.0-rc.9
+   * saca `remoteJidAlt` del emisor (el propio usuario) y Evolution lo pone como chat, así que
+   * no es prueba suficiente. En ese caso solo se aceptan comandos explícitos.
+   */
+  certain: boolean;
+};
+
+/** Mayor antigüedad aceptada: al reconectar, WhatsApp puede reenviar mensajes viejos. */
+export const MAX_AGE_SEC = 5 * 60;
+
+/** WhatsApp admite 65 000 caracteres; no se examina más de lo que se va a usar. */
+const MAX_TEXT_CHARS = 5000;
+
+export function readEvent(body: unknown): z.infer<typeof eventSchema> | null {
+  const p = eventSchema.safeParse(body);
+  return p.success ? p.data : null;
+}
+
+type Obj = Record<string, unknown>;
+const obj = (v: unknown): Obj | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : null);
+
+/** Texto de un mensaje de WhatsApp (o el pie de una imagen, video o documento). */
+function textOf(message: Obj | null, depth = 0): string {
+  if (!message || depth > 3) return '';
+  const inner = message.ephemeralMessage ?? message.viewOnceMessage ?? message.viewOnceMessageV2 ?? message.documentWithCaptionMessage;
+  if (inner) return textOf(obj(obj(inner)?.message), depth + 1);
+  if (typeof message.conversation === 'string') return message.conversation;
+  const ext = obj(message.extendedTextMessage);
+  if (typeof ext?.text === 'string') return ext.text;
+  for (const k of ['imageMessage', 'videoMessage', 'documentMessage']) {
+    const caption = obj(message[k])?.caption;
+    if (typeof caption === 'string') return caption;
+  }
+  return '';
+}
+
+export function toSelfMessage(
+  item: z.infer<typeof itemSchema>,
+  ownPhone: string,
+  now: Date,
+  trustLid: boolean
+): SelfMessage | null {
+  const { key } = item;
+  if (!key.fromMe) return null;
+
+  const m = /^(\d+)(?::\d+)?@s\.whatsapp\.net$/.exec(key.remoteJid);
+  if (!m || m[1] !== ownPhone) return null;
+
+  const age = now.getTime() / 1000 - item.messageTimestamp;
+  if (!Number.isFinite(age) || Math.abs(age) > MAX_AGE_SEC) return null;
+
+  const message = obj(item.message);
+  const text = textOf(message).slice(0, MAX_TEXT_CHARS);
+  if (text.startsWith(BOT_MARK)) return null;
+
+  const context =
+    obj(item.contextInfo) ??
+    obj(obj(message?.extendedTextMessage)?.contextInfo);
+  const quotedMessage = obj(context?.quotedMessage);
+  const quoted = textOf(quotedMessage).slice(0, MAX_QUOTED_CHARS).trim();
+
+  return {
+    id: key.id,
+    remoteJid: key.remoteJid,
+    text,
+    quoted: quoted || null,
+    quotedUnsupported: !!quotedMessage && !quoted,
+    certain: trustLid || key.addressingMode !== 'lid',
+  };
+}

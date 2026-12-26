@@ -182,6 +182,72 @@ async function migrate() {
   await sql`CREATE INDEX IF NOT EXISTS idx_sdeliv_due ON schedule_deliveries (status, send_at);`;
   await sql`CREATE INDEX IF NOT EXISTS idx_sdeliv_last ON schedule_deliveries (schedule_id, jid, created_at DESC);`;
 
+  // --- Asistente IA (src/ai) ---
+  // Todo cuelga de users con ON DELETE CASCADE: al eliminar la cuenta no queda nada.
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_settings (
+      user_id         TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      enabled         BOOLEAN NOT NULL DEFAULT false,
+      provider        TEXT,                              -- proveedor activo
+      instructions    TEXT NOT NULL DEFAULT '',
+      hourly_limit    INT NOT NULL DEFAULT 20,
+      daily_limit     INT NOT NULL DEFAULT 100,
+      consent_version TEXT,
+      consent_at      TIMESTAMPTZ,
+      webhook_ok      BOOLEAN NOT NULL DEFAULT false,
+      updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+  // key_enc: API key cifrada (AES-256-GCM) y ligada a su usuario y proveedor.
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_provider_keys (
+      user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider   TEXT NOT NULL,
+      key_enc    TEXT NOT NULL,
+      last4      TEXT NOT NULL,
+      model      TEXT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, provider)
+    );
+  `;
+  // Una conversación abierta por usuario. Al borrarla se va su historial (cifrado).
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_sessions (
+      user_id          TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      id               TEXT NOT NULL,                     -- distingue una sesión de la siguiente
+      started_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+      last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_messages (
+      id          BIGSERIAL PRIMARY KEY,
+      user_id     TEXT NOT NULL REFERENCES ai_sessions(user_id) ON DELETE CASCADE,
+      role        TEXT NOT NULL,                          -- 'user' | 'assistant'
+      content_enc TEXT NOT NULL,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_ai_messages_user ON ai_messages (user_id, id DESC);`;
+  // IDs de mensajes ya atendidos o enviados por el bot (sin su texto): evita duplicados y bucles.
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_seen_messages (
+      user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      message_id TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, message_id)
+    );
+  `;
+  // Consultas por hora ('2026-12-26T15') y por día ('2026-12-26'), en UTC.
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_usage (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      bucket  TEXT NOT NULL,
+      count   INT NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, bucket)
+    );
+  `;
+
   console.log('✅ Migración multi-usuario completada.');
 }
 

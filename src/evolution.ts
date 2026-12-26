@@ -211,3 +211,55 @@ export async function fetchGroups(instanceName: string): Promise<RawGroup[]> {
   if (!Array.isArray(res)) throw new Error('Respuesta inesperada de Evolution al listar grupos');
   return res;
 }
+
+/**
+ * Responde citando un mensaje del chat y devuelve el id del mensaje enviado.
+ * linkPreview va en false: con vista previa, Evolution abriría por su cuenta cualquier enlace
+ * que escribiera la IA (una vía para sacar datos).
+ */
+export async function sendReply(
+  instanceName: string,
+  number: string,
+  text: string,
+  quoted?: { id: string; remoteJid: string; text: string }
+): Promise<string | null> {
+  const res = await evo<any>(`/message/sendText/${encodeURIComponent(instanceName)}`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(30_000),
+    body: JSON.stringify({
+      number,
+      text,
+      linkPreview: false,
+      ...(quoted
+        ? {
+            quoted: {
+              key: { id: quoted.id, remoteJid: quoted.remoteJid, fromMe: true },
+              message: { conversation: quoted.text },
+            },
+          }
+        : {}),
+    }),
+  });
+  return typeof res?.key?.id === 'string' ? res.key.id : null;
+}
+
+/** Activa o apaga el aviso de mensajes entrantes (webhook) de UNA instancia. */
+export async function setWebhook(
+  instanceName: string,
+  opts: { enabled: boolean; url: string; secret: string }
+): Promise<void> {
+  await evo<unknown>(`/webhook/set/${encodeURIComponent(instanceName)}`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(10_000),
+    body: JSON.stringify({
+      webhook: {
+        enabled: opts.enabled,
+        url: opts.url,
+        headers: { 'x-webhook-secret': opts.secret },
+        byEvents: false,
+        base64: false,
+        events: ['MESSAGES_UPSERT'],
+      },
+    }),
+  });
+}

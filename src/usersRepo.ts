@@ -43,6 +43,12 @@ export async function getByPhone(phone: string): Promise<UserRecord | null> {
   return rows[0] ? rowToUser(rows[0]) : null;
 }
 
+export async function getByInstanceName(instanceName: string): Promise<UserRecord | null> {
+  const rows = (await sql`SELECT * FROM users WHERE instance_name = ${instanceName} LIMIT 2`) as UserRow[];
+  // Dos usuarios con la misma instancia sería un error de datos: mejor no atender a ninguno.
+  return rows.length === 1 ? rowToUser(rows[0]) : null;
+}
+
 /**
  * Crea/actualiza la instancia del usuario tras pedir el pairing code.
  * No toca la contraseña (eso es paso aparte).

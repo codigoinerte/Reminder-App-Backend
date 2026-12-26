@@ -21,6 +21,7 @@ import { createApp } from './app.js';
 import { signToken } from './auth.js';
 import { sql } from './db/client.js';
 import * as evolution from './evolution.js';
+import { aiOff, aiOn } from './test/ai.js';
 
 const enabled = !!process.env.TEST_DATABASE_URL;
 const PHONE = '51900000077';
@@ -61,12 +62,16 @@ const scheduleShape = {
   createdAt: expect.any(String),
 };
 
-describe.skipIf(!enabled)('contrato con el APK', () => {
+describe.skipIf(!enabled).each([
+  ['IA apagada', aiOff],
+  ['IA encendida', aiOn],
+])('contrato con el APK (%s)', (_name, ai) => {
   let app: import('express').Express;
   const auth = () => ({ Authorization: `Bearer ${signToken(PHONE)}` });
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    ai();
     app = createApp([]);
     await sql`DELETE FROM schedules WHERE user_id = ${PHONE}`;
     await sql`DELETE FROM users WHERE id = ${PHONE}`;
@@ -76,7 +81,7 @@ describe.skipIf(!enabled)('contrato con el APK', () => {
   afterAll(async () => {
     await sql`DELETE FROM schedules WHERE user_id = ${PHONE}`;
     await sql`DELETE FROM users WHERE id = ${PHONE}`;
-    await sql.end({ timeout: 2 });
+    aiOff();
   });
 
   it('entrar: { token, phone }, y error 401 con texto', async () => {
@@ -153,3 +158,5 @@ describe.skipIf(!enabled)('contrato con el APK', () => {
     expect((await request(app).get('/whatsapp/status').set({ Authorization: 'Bearer x' })).status).toBe(401);
   });
 });
+
+afterAll(() => sql.end({ timeout: 2 }));

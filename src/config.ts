@@ -67,7 +67,43 @@ export const config = {
   // Máximo de destinatarios (personas y grupos) por recordatorio. Tope 10: la ventana de
   // reparto es de 5 min con al menos 20 s entre envíos, y más destinatarios no cabrían.
   maxRecipients: intInRange('MAX_RECIPIENTS', 5, 1, 10),
+
+  // Asistente IA (src/ai). Apagado por defecto: sin AI_ENABLED=true no hay rutas ni webhook.
+  ai: loadAiConfig(),
 };
+
+export type AiConfig = {
+  enabled: boolean;
+  /** 32 bytes: cifra las API keys y el historial de las conversaciones. */
+  masterKey: Buffer;
+  webhookSecret: string;
+  /** Dirección del backend VISTA DESDE Evolution (red interna de Docker). */
+  webhookUrl: string;
+  trustLidSelfChat: boolean;
+};
+
+/** Con la IA encendida los secretos son obligatorios; apagada no se exige nada nuevo. */
+export function loadAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
+  if (env.AI_ENABLED !== 'true') {
+    return { enabled: false, masterKey: Buffer.alloc(0), webhookSecret: '', webhookUrl: '', trustLidSelfChat: false };
+  }
+  const key = env.SECRETS_MASTER_KEY ?? '';
+  if (!/^[0-9a-f]{64}$/i.test(key)) {
+    throw new Error('SECRETS_MASTER_KEY debe tener 64 caracteres hexadecimales (openssl rand -hex 32).');
+  }
+  const webhookSecret = env.EVOLUTION_WEBHOOK_SECRET ?? '';
+  if (webhookSecret.length < MIN_SECRET_LENGTH) {
+    throw new Error(`EVOLUTION_WEBHOOK_SECRET debe tener al menos ${MIN_SECRET_LENGTH} caracteres (openssl rand -hex 32).`);
+  }
+  return {
+    enabled: true,
+    masterKey: Buffer.from(key, 'hex'),
+    webhookSecret,
+    webhookUrl: env.AI_WEBHOOK_URL || 'http://backend:3000/webhook/evolution',
+    // Ver incoming.ts: activar SOLO tras comprobar con mensajes reales que es seguro.
+    trustLidSelfChat: env.AI_TRUST_LID_SELF_CHAT === 'true',
+  };
+}
 
 /**
  * Entero opcional del entorno, validado en un rango. Un valor inválido detiene el arranque

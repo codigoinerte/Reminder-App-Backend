@@ -288,6 +288,50 @@ async function migrate() {
   `;
   await sql`CREATE INDEX IF NOT EXISTS idx_ai_contact_messages ON ai_contact_messages (user_id, phone, id DESC);`;
 
+  // PDF del usuario: solo su texto, cifrado y en fragmentos. El archivo no se guarda.
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_documents (
+      id         UUID PRIMARY KEY,
+      user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name       TEXT NOT NULL,
+      pages      INT NOT NULL,
+      own_chat   BOOLEAN NOT NULL DEFAULT false,    -- usarlo en el chat propio
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_ai_documents_user ON ai_documents (user_id);`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_document_chunks (
+      id          BIGSERIAL PRIMARY KEY,
+      document_id UUID NOT NULL REFERENCES ai_documents(id) ON DELETE CASCADE,
+      page        INT NOT NULL,
+      content_enc TEXT NOT NULL
+    );
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_ai_document_chunks ON ai_document_chunks (document_id, id);`;
+  await sql`ALTER TABLE ai_contacts ADD COLUMN IF NOT EXISTS document_ids UUID[] NOT NULL DEFAULT '{}';`;
+
+  // Grupos donde la IA contesta, solo a mensajes que empiezan con /chat.
+  await sql`
+    ALTER TABLE ai_settings
+      ADD COLUMN IF NOT EXISTS groups_enabled         BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS groups_consent_version TEXT,
+      ADD COLUMN IF NOT EXISTS groups_consent_at      TIMESTAMPTZ;
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_groups (
+      user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      group_id     TEXT NOT NULL,
+      name         TEXT NOT NULL,
+      who          TEXT NOT NULL DEFAULT 'me',      -- 'me' | 'members'
+      body         TEXT NOT NULL DEFAULT '',        -- información para la IA
+      enabled      BOOLEAN NOT NULL DEFAULT true,
+      document_ids UUID[] NOT NULL DEFAULT '{}',
+      updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, group_id)
+    );
+  `;
+
   console.log('✅ Migración multi-usuario completada.');
 }
 

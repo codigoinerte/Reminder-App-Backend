@@ -298,7 +298,7 @@ describe.skipIf(!enabled)('respuestas automáticas con Postgres real', () => {
       const body = contact({ schedule: { days: [5, 1, 1], from: '22:00', to: '07:00' } });
       const saved = await put(`/ai/auto/contacts/${ANA}`, body);
       expect(saved.body.contacts).toEqual([
-        { ...body, phone: ANA, pausedUntil: null, schedule: { days: [1, 5], from: '22:00', to: '07:00' } },
+        { ...body, phone: ANA, pausedUntil: null, documentIds: [], schedule: { days: [1, 5], from: '22:00', to: '07:00' } },
       ]);
       for (const bad of [
         { ...body, mode: 'otro' },

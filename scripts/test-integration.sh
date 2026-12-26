@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Pruebas de integración contra un Postgres REAL y desechable (contenedor temporal en el
 # puerto 55432): aplica la migración, corre las pruebas *.integration.test.ts y lo destruye.
-# Uso: npm run test:integration
+# Uso: npm run test:integration [archivos]. Con TEST_PG_NAME y TEST_PG_PORT distintos se pueden correr varias a la vez.
 set -euo pipefail
-NAME=reminder-test-pg
+NAME=${TEST_PG_NAME:-reminder-test-pg}
 PORT=${TEST_PG_PORT:-55432}
 cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT

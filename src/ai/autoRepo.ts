@@ -27,8 +27,10 @@ export type AutoContact = {
   enabled: boolean;
   schedule: AutoSchedule | null;
   pausedUntil: Date | null;
+  /** PDF que la IA puede usar con este contacto. */
+  documentIds: string[];
 };
-export type AutoContactInput = Omit<AutoContact, 'phone' | 'pausedUntil'>;
+export type AutoContactInput = Omit<AutoContact, 'phone' | 'pausedUntil' | 'documentIds'> & { documentIds?: string[] };
 
 const toContact = (r: Record<string, any>): AutoContact => ({
   phone: r.phone,
@@ -38,6 +40,7 @@ const toContact = (r: Record<string, any>): AutoContact => ({
   enabled: r.enabled,
   schedule: r.days ? { days: r.days, from: r.from_time, to: r.to_time } : null,
   pausedUntil: r.paused_until,
+  documentIds: r.document_ids,
 });
 
 export async function listContacts(userId: string): Promise<AutoContact[]> {
@@ -60,12 +63,14 @@ export async function saveContact(userId: string, phone: string, c: AutoContactI
       SELECT count(*)::int AS others FROM ai_contacts WHERE user_id = ${userId} AND phone <> ${phone}`;
     if (others >= MAX_CONTACTS) return false;
     await tx`
-      INSERT INTO ai_contacts (user_id, phone, name, mode, body, enabled, days, from_time, to_time)
+      INSERT INTO ai_contacts (user_id, phone, name, mode, body, enabled, days, from_time, to_time, document_ids)
       VALUES (${userId}, ${phone}, ${c.name}, ${c.mode}, ${c.text}, ${c.enabled},
-              ${s ? s.days : null}, ${s ? s.from : null}, ${s ? s.to : null})
+              ${s ? s.days : null}, ${s ? s.from : null}, ${s ? s.to : null},
+              ARRAY(SELECT id FROM ai_documents WHERE user_id = ${userId} AND id = ANY(${c.documentIds ?? []}::uuid[])))
       ON CONFLICT (user_id, phone) DO UPDATE SET
         name = EXCLUDED.name, mode = EXCLUDED.mode, body = EXCLUDED.body, enabled = EXCLUDED.enabled,
         days = EXCLUDED.days, from_time = EXCLUDED.from_time, to_time = EXCLUDED.to_time,
+        document_ids = EXCLUDED.document_ids,
         last_away_at = NULL, updated_at = now()`;
     await tx`DELETE FROM ai_contact_messages WHERE user_id = ${userId} AND phone = ${phone}`;
     return true;
@@ -120,7 +125,7 @@ export async function claimAway(userId: string, phone: string, now: Date): Promi
 
 // ---------- Límites: aparte de los del usuario, para que un contacto no lo deje sin consultas ----------
 
-const autoDay = (now: Date) => `${now.toISOString().slice(0, 10)}:auto`;
+export const autoDay = (now: Date) => `${now.toISOString().slice(0, 10)}:auto`;
 
 export const consumeAutoQuota = (userId: string, phone: string, dailyLimit: number, now: Date) =>
   consume(userId, [

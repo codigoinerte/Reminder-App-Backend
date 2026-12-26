@@ -60,6 +60,7 @@ export function createApp(corsOrigins: string[] = config.corsOrigins) {
     const type = (err as { type?: string })?.type;
     if (type === 'entity.parse.failed') return res.status(400).json({ error: 'JSON inválido' });
     if (type === 'entity.too.large') return res.status(413).json({ error: 'Solicitud demasiado grande' });
+    if (type === 'encoding.unsupported') return res.status(415).json({ error: 'Formato no admitido' });
     console.error('[api] error:', err);
     res.status(500).json({ error: 'Error interno' });
   });

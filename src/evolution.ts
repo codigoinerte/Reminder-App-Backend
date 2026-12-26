@@ -221,7 +221,7 @@ export async function sendReply(
   instanceName: string,
   number: string,
   text: string,
-  quoted?: { id: string; remoteJid: string; text: string }
+  quoted?: { id: string; remoteJid: string; text: string; fromMe?: boolean; participant?: string }
 ): Promise<string | null> {
   const res = await evo<any>(`/message/sendText/${encodeURIComponent(instanceName)}`, {
     method: 'POST',
@@ -233,7 +233,12 @@ export async function sendReply(
       ...(quoted
         ? {
             quoted: {
-              key: { id: quoted.id, remoteJid: quoted.remoteJid, fromMe: true },
+              key: {
+                id: quoted.id,
+                remoteJid: quoted.remoteJid,
+                fromMe: quoted.fromMe ?? true,
+                ...(quoted.participant ? { participant: quoted.participant } : {}),
+              },
               message: { conversation: quoted.text },
             },
           }

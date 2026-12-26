@@ -1,9 +1,10 @@
 /**
  * Lee el evento `messages.upsert` de Evolution y decide si es un mensaje del usuario en el chat
- * CONSIGO MISMO o de un chat individual (este solo se atiende si el contacto está en la lista de
- * respuestas automáticas). Lo demás se descarta: ni se guarda, ni se registra, ni llega a la IA.
+ * CONSIGO MISMO, de un chat individual (este solo se atiende si el contacto está en la lista de
+ * respuestas automáticas) o una pregunta con /chat en un grupo elegido. Lo demás se descarta: ni se guarda, ni se registra, ni llega a la IA.
  */
 import { z } from 'zod';
+import { parseCommand } from './commands.js';
 import { isBotText } from './guard.js';
 import { MAX_QUOTED_CHARS } from './prompt.js';
 
@@ -16,6 +17,8 @@ const itemSchema = z.object({
     fromMe: z.boolean(),
     remoteJidAlt: str(200).nullish(),
     addressingMode: str(20).nullish(),
+    participant: str(200).nullish(),
+    participantAlt: str(200).nullish(),
   }),
   message: z.record(z.string(), z.unknown()).nullish(),
   contextInfo: z.record(z.string(), z.unknown()).nullish(),
@@ -74,6 +77,14 @@ function textOf(message: Obj | null, depth = 0): string {
   return '';
 }
 
+/** Texto del mensaje citado, o que citó algo sin texto. */
+function quotedOf(item: z.infer<typeof itemSchema>, message: Obj | null) {
+  const context = obj(item.contextInfo) ?? obj(obj(message?.extendedTextMessage)?.contextInfo);
+  const quotedMessage = obj(context?.quotedMessage);
+  const quoted = textOf(quotedMessage).slice(0, MAX_QUOTED_CHARS).trim();
+  return { quoted: quoted || null, quotedUnsupported: !!quotedMessage && !quoted };
+}
+
 export function toSelfMessage(
   item: z.infer<typeof itemSchema>,
   ownPhone: string,
@@ -93,18 +104,11 @@ export function toSelfMessage(
   const text = textOf(message).slice(0, MAX_TEXT_CHARS);
   if (isBotText(text)) return null;
 
-  const context =
-    obj(item.contextInfo) ??
-    obj(obj(message?.extendedTextMessage)?.contextInfo);
-  const quotedMessage = obj(context?.quotedMessage);
-  const quoted = textOf(quotedMessage).slice(0, MAX_QUOTED_CHARS).trim();
-
   return {
     id: key.id,
     remoteJid: key.remoteJid,
     text,
-    quoted: quoted || null,
-    quotedUnsupported: !!quotedMessage && !quoted,
+    ...quotedOf(item, message),
     certain: trustLid || key.addressingMode !== 'lid',
   };
 }
@@ -139,6 +143,47 @@ export function toContactMessage(item: z.infer<typeof itemSchema>, ownPhone: str
   const text = textOf(message).slice(0, MAX_TEXT_CHARS);
   if (isBotText(text)) return null;
   return { id: key.id, phone, fromMe: key.fromMe, text };
+}
+
+export type GroupQuestion = {
+  id: string;
+  groupId: string;
+  fromMe: boolean;
+  /** Quién preguntó: solo para el tope por persona. */
+  sender: string;
+  /** Tal como llega, para citar su mensaje. */
+  participant: string | undefined;
+  /** Lo que sigue a /chat. */
+  text: string;
+  raw: string;
+  quoted: string | null;
+  quotedUnsupported: boolean;
+};
+
+/** Pregunta a la IA en un grupo. Sin /chat al inicio da null: el mensaje no va a ningún lado. */
+export function toGroupQuestion(item: z.infer<typeof itemSchema>, now: Date): GroupQuestion | null {
+  const { key } = item;
+  if (!/^\d{8,20}(-\d{4,20})?@g\.us$/.test(key.remoteJid)) return null;
+  const message = obj(item.message);
+  const raw = textOf(message).slice(0, MAX_TEXT_CHARS);
+  const command = parseCommand(raw);
+  if (command?.kind !== 'chat' || isBotText(raw)) return null;
+
+  const age = now.getTime() / 1000 - item.messageTimestamp;
+  if (!Number.isFinite(age) || Math.abs(age) > MAX_AGE_SEC) return null;
+  const who = key.participantAlt || key.participant;
+  if (!key.fromMe && !who) return null;
+  return {
+    id: key.id,
+    groupId: key.remoteJid,
+    fromMe: key.fromMe,
+    // Sin el dispositivo («:12»), para que cambiar de teléfono a web no dé otro cupo.
+    sender: key.fromMe ? 'me' : who!.replace(/:\d+(?=@)/, ''),
+    participant: key.participant ?? undefined,
+    text: command.text,
+    raw,
+    ...quotedOf(item, message),
+  };
 }
 
 /**

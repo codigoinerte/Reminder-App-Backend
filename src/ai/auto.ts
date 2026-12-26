@@ -9,9 +9,10 @@ import * as evolution from '../evolution.js';
 import type { UserRecord } from '../usersRepo.js';
 import * as repo from './aiRepo.js';
 import * as auto from './autoRepo.js';
+import { searchLinked } from './documentsRepo.js';
 import { checkReply, looksLikeApiKey, markBot } from './guard.js';
 import type { ContactMessage } from './incoming.js';
-import { contactContent, contactPrompt, MAX_QUESTION_CHARS, newCanary } from './prompt.js';
+import { contactContent, contactPrompt, lastQuestion, MAX_QUESTION_CHARS, newCanary, withDocuments } from './prompt.js';
 import { AiError, chat } from './providers.js';
 import { isWithin } from './schedule.js';
 
@@ -117,13 +118,15 @@ async function answer(user: UserRecord, phone: string, text: string): Promise<vo
 
   const history = await auto.getHistory(user.id, phone, new Date());
   const content = contactContent(text);
+  // Con la pregunta anterior, para entender «¿y cuánto cuesta?».
+  const chunks = await searchLinked(user.id, contact.documentIds, `${text} ${lastQuestion(history)}`);
   const canary = newCanary();
   let raw: string;
   try {
     raw = await chat(provider, {
       ...credentials,
-      system: contactPrompt({ context: contact.text, canary, now: new Date(), timezone: user.timezone }),
-      messages: [...history, { role: 'user', content }],
+      system: contactPrompt({ context: contact.text, documents: chunks.length > 0, canary, now: new Date(), timezone: user.timezone }),
+      messages: [...history, { role: 'user', content: withDocuments(chunks, content) }],
     });
   } catch (err) {
     if (!(err instanceof AiError)) throw err;
@@ -131,13 +134,14 @@ async function answer(user: UserRecord, phone: string, text: string): Promise<vo
     return;
   }
 
-  // Solo pasan los enlaces que escribió el usuario en el contexto, no los del contacto.
-  const checked = checkReply(raw, { canary, sources: [contact.text] });
+  // Solo pasan los enlaces del contexto y los PDF del usuario, no los del contacto.
+  const checked = checkReply(raw, { canary, sources: [contact.text, ...chunks.map((c) => c.text)] });
   if (!checked.ok) return;
 
   const after = await current(user, phone);
   // Respondió el usuario, se apagó o cambió el contexto: esta respuesta ya no vale.
   if (!after || after.contact.text !== contact.text) return;
+  if (after.contact.documentIds.join() !== contact.documentIds.join()) return;
   await send(user, phone, (history.length === 0 ? AI_HEADER : '') + checked.text);
   await auto.saveExchange(user.id, phone, content, checked.text, new Date());
 }

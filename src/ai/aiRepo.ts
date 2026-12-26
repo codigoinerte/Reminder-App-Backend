@@ -23,6 +23,9 @@ export type AiSettings = {
   autoConsentVersion: string | null;
   autoPauseMinutes: number;
   autoDailyLimit: number;
+  /** IA en grupos (groupsRepo.ts). */
+  groupsEnabled: boolean;
+  groupsConsentVersion: string | null;
 };
 
 export const DEFAULT_SETTINGS: AiSettings = {
@@ -37,6 +40,8 @@ export const DEFAULT_SETTINGS: AiSettings = {
   autoConsentVersion: null,
   autoPauseMinutes: 60,
   autoDailyLimit: 50,
+  groupsEnabled: false,
+  groupsConsentVersion: null,
 };
 
 /** Lo que se puede mostrar de una clave guardada: nunca la clave. */
@@ -59,6 +64,8 @@ export async function getSettings(userId: string): Promise<AiSettings> {
     autoConsentVersion: r.auto_consent_version,
     autoPauseMinutes: r.auto_pause_minutes,
     autoDailyLimit: r.auto_daily_limit,
+    groupsEnabled: r.groups_enabled,
+    groupsConsentVersion: r.groups_consent_version,
   };
 }
 
@@ -92,10 +99,10 @@ export async function enable(userId: string, consentVersion: string): Promise<vo
     WHERE user_id = ${userId}`;
 }
 
-/** Apagar también borra las conversaciones y apaga las respuestas automáticas. */
+/** Apagar también borra las conversaciones y apaga las respuestas automáticas y los grupos. */
 export async function disable(userId: string): Promise<void> {
   await sql.begin(async (tx) => {
-    await tx`UPDATE ai_settings SET enabled = false, auto_enabled = false, updated_at = now() WHERE user_id = ${userId}`;
+    await tx`UPDATE ai_settings SET enabled = false, auto_enabled = false, groups_enabled = false, updated_at = now() WHERE user_id = ${userId}`;
     await tx`DELETE FROM ai_contact_messages WHERE user_id = ${userId}`;
     await tx`DELETE FROM ai_sessions WHERE user_id = ${userId}`;
   });

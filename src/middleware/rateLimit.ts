@@ -129,3 +129,13 @@ export const aiProviderLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Demasiadas pruebas, intenta más tarde' },
 });
+
+/** Leer un PDF ocupa procesador y memoria. */
+export const aiUploadLimiter = rateLimit({
+  windowMs: WINDOW_MS,
+  limit: 20,
+  keyGenerator: perUser,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiados archivos, intenta más tarde' },
+});

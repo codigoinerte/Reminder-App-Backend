@@ -1,6 +1,6 @@
 /**
- * De un mensaje a una respuesta. Aquí se atiende el chat propio; los contactos, en auto.ts. Orden pensado para que lo que no corresponde
- * se descarte antes de guardar nada y SIEMPRE antes de llamar al proveedor.
+ * De un mensaje a una respuesta. Aquí se atiende el chat propio; los contactos, en auto.ts, y
+ * los grupos, en groups.ts. Orden pensado para que lo que no corresponde se descarte antes de guardar nada y SIEMPRE antes de llamar al proveedor.
  *
  * El destino de toda respuesta del chat propio es `user.phone`, leído de la base: ni el mensaje ni el modelo
  * pueden cambiarlo.
@@ -13,9 +13,12 @@ import * as repo from './aiRepo.js';
 import { handleContactMessage } from './auto.js';
 import * as auto from './autoRepo.js';
 import { parseCommand, type Command } from './commands.js';
+import { searchOwn } from './documentsRepo.js';
+import { handleGroupQuestion } from './groups.js';
+import * as groups from './groupsRepo.js';
 import { checkReply, looksLikeApiKey, markBot } from './guard.js';
-import { describeEvent, readEvent, toContactMessage, toSelfMessage, type SelfMessage } from './incoming.js';
-import { newCanary, systemPrompt, userContent } from './prompt.js';
+import { describeEvent, readEvent, toContactMessage, toGroupQuestion, toSelfMessage, type SelfMessage } from './incoming.js';
+import { lastQuestion, newCanary, systemPrompt, userContent, withDocuments } from './prompt.js';
 import { AI_ERROR_TEXT, AiError, chat, PROVIDER_NAMES } from './providers.js';
 
 export const TEXT = {
@@ -75,9 +78,11 @@ export async function handleEvent(body: unknown, now: Date = new Date()): Promis
   for (const item of Array.isArray(event.data) ? event.data : [event.data]) {
     const msg = toSelfMessage(item, user.phone, now, config.ai.trustLidSelfChat);
     const other = !msg && settings.autoEnabled ? toContactMessage(item, user.phone, now) : null;
+    const question = !msg && !other && settings.groupsEnabled ? toGroupQuestion(item, now) : null;
     try {
       if (msg) await handleMessage({ user, settings, msg, now });
       else if (other) await handleContactMessage(user, settings, other, now);
+      else if (question) await handleGroupQuestion(user, settings, question, now);
     } catch (err) {
       // Solo el tipo de error: su detalle podría incluir parte del mensaje.
       console.error('[ai] error atendiendo un mensaje:', (err as Error)?.name);
@@ -140,6 +145,8 @@ async function configReply({ user, settings, now }: Ctx, args: string, sessionId
   let active = settings.provider;
   let autoOn = settings.autoEnabled;
   const wanted = args.toLowerCase().replace(/^proveedor\s+/, '');
+  let groupsOn = settings.groupsEnabled;
+  const groupsArg = /^grupos\s+(on|off)$/.exec(wanted)?.[1];
   const autoArg = /^auto\s+(on|off)$/.exec(wanted)?.[1];
   if (autoArg) {
     autoOn = autoArg === 'on';
@@ -148,6 +155,12 @@ async function configReply({ user, settings, now }: Ctx, args: string, sessionId
       return '_Enciende las respuestas automáticas por primera vez desde el panel._';
     }
     await auto.setAuto(user.id, autoOn);
+  } else if (groupsArg) {
+    groupsOn = groupsArg === 'on';
+    if (groupsOn && settings.groupsConsentVersion !== groups.GROUPS_CONSENT_VERSION) {
+      return '_Enciende la IA en grupos por primera vez desde el panel._';
+    }
+    await groups.setGroups(user.id, groupsOn);
   } else if (args) {
     const choice = /^\d$/.test(wanted) ? list[Number(wanted) - 1] : list.find((p) => p.provider === wanted);
     if (!choice || !(await repo.setActiveProvider(user.id, choice.provider))) {
@@ -165,8 +178,9 @@ async function configReply({ user, settings, now }: Ctx, args: string, sessionId
     `Chat: ${sessionId ? 'abierto' : 'cerrado'}`,
     `Consultas: ${usage.hour}/${settings.hourlyLimit} esta hora, ${usage.day}/${settings.dailyLimit} hoy`,
     `Respuestas automáticas: ${autoOn ? 'encendidas' : 'apagadas'}`,
+    `IA en grupos: ${groupsOn ? 'encendida' : 'apagada'}`,
     '',
-    'Para cambiar de proveedor: /config 1. Respuestas automáticas: /config auto on, /config auto off. Lo demás se ajusta en el panel.',
+    'Para cambiar de proveedor: /config 1. Respuestas automáticas: /config auto on, /config auto off. Grupos: /config grupos on, /config grupos off. Lo demás se ajusta en el panel.',
   ].join('\n');
 }
 
@@ -193,14 +207,15 @@ async function ask(ctx: Ctx, question: string, sessionId: string | null): Promis
     if (sessionId) await repo.touchSession(user.id, sessionId, now);
     const history = sessionId ? await repo.getHistory(user.id, sessionId) : [];
     const content = userContent(question, msg.quoted);
+    const chunks = await searchOwn(user.id, `${question} ${msg.quoted ?? ''} ${lastQuestion(history)}`);
     const canary = newCanary();
 
     let raw: string;
     try {
       raw = await chat(settings.provider, {
         ...credentials,
-        system: systemPrompt({ instructions: settings.instructions, canary, now, timezone: user.timezone }),
-        messages: [...history, { role: 'user', content }],
+        system: systemPrompt({ instructions: settings.instructions, documents: chunks.length > 0, canary, now, timezone: user.timezone }),
+        messages: [...history, { role: 'user', content: withDocuments(chunks, content) }],
       });
     } catch (err) {
       if (!(err instanceof AiError)) throw err;
@@ -208,7 +223,7 @@ async function ask(ctx: Ctx, question: string, sessionId: string | null): Promis
       return await send(user, `_${AI_ERROR_TEXT[err.code]}_`, msg);
     }
 
-    const sources = [question, msg.quoted ?? '', ...history.filter((m) => m.role === 'user').map((m) => m.content)];
+    const sources = [question, msg.quoted ?? '', ...chunks.map((c) => c.text), ...history.filter((m) => m.role === 'user').map((m) => m.content)];
     const checked = checkReply(raw, { canary, sources });
     if (!checked.ok) return await send(user, TEXT.rejected, msg);
 

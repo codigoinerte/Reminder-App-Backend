@@ -50,7 +50,7 @@ const text = (max: number, what: string) =>
   z.string(`${what} es obligatorio`).trim().min(1, `${what} es obligatorio`).max(max, `${what} no puede superar ${max} caracteres`);
 
 /** JID de grupo: dígitos (y un guion en los antiguos) + @g.us. */
-const GROUP_JID = /^\d{8,20}(-\d{4,20})?@g\.us$/;
+export const GROUP_JID = /^\d{8,20}(-\d{4,20})?@g\.us$/;
 
 const recipientSchema = z
   .object({

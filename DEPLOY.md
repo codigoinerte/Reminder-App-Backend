@@ -233,8 +233,8 @@ docker compose up -d --build backend
 
 > **Asistente IA:** añade tablas `ai_*` (misma migración) y un filtro que evita que Evolution guarde
 > los mensajes en sus logs. Para aplicarlo hay que recrear también ese contenedor:
-> `docker compose up -d evolution`. Sin `AI_ENABLED=true` lo demás no cambia. Ver
-> `docs/ASISTENTE_IA.md`.
+> `docker compose up -d evolution`. Sin `AI_ENABLED=true` lo demás no cambia. Pasos
+> completos, con respaldo y vuelta atrás: `docs/DESPLIEGUE_IA.md`.
 
 ### Imagen Docker (ligera)
 
@@ -250,7 +250,7 @@ La imagen final no lleva código fuente, compilador, `tsx` ni vitest, corre como
 | RAM del backend | ~113 MiB | ~46 MiB |
 
 Además: `HEALTHCHECK` (`docker compose ps` muestra `healthy`), `init: true`, tope de memoria
-de 256 MB para el backend, cierre ordenado con SIGTERM (`docker stop` tarda menos de 1 s) y
+de 512 MB para el backend, cierre ordenado con SIGTERM (`docker stop` tarda menos de 1 s) y
 rotación de logs (10 MB × 3 por contenedor) para que no llenen el disco.
 
 En desarrollo local nada cambia: `npm run dev`, `npm start` y `npm run migrate` siguen usando

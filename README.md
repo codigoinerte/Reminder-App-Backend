@@ -148,6 +148,10 @@ Solo existe con `AI_ENABLED=true`. Detalle, decisiones y pendientes en
 | PUT | `/ai/auto/settings` | Minutos de pausa y límite diario. |
 | PUT / DELETE | `/ai/auto/contacts/:phone` | Agrega, cambia o quita un contacto. |
 | POST | `/ai/auto/contacts/:phone/resume` | Quita la pausa. |
+| GET / PUT | `/ai/groups` | IA en grupos: estado / encender (exige consentimiento) o apagar. |
+| PUT / DELETE | `/ai/groups/:groupId` | Agrega, cambia o quita un grupo. |
+| GET / POST | `/ai/documents` | Lista los PDF / sube uno (`?name=`, cuerpo `application/pdf`). |
+| PUT / DELETE | `/ai/documents/:id` | Lo activa en el chat propio / lo elimina. |
 | POST | `/webhook/evolution` | Avisos de Evolution. Solo red interna, con secreto. |
 
 ### Forma de un recordatorio (POST/PUT body)

@@ -37,8 +37,9 @@ services:
     restart: unless-stopped
     # init: un PID 1 mínimo que reenvía señales y recoge procesos zombi.
     init: true
-    # El backend usa ~110 MiB; el tope evita que una fuga tumbe el VPS entero.
-    mem_limit: 256m
+    # El backend usa ~60 MiB, y leer un PDF hasta 260 más en un proceso aparte (src/ai/pdf.ts).
+    # El tope evita que una fuga tumbe el VPS entero.
+    mem_limit: 512m
     # Tiempo para el cierre ordenado (src/index.ts atiende SIGTERM).
     stop_grace_period: 15s
     logging: *default-logging

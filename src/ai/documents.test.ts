@@ -1,3 +1,4 @@
+import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { makePdf } from '../test/pdf.js';
 import { readEvent, toGroupQuestion } from './incoming.js';
@@ -27,6 +28,17 @@ describe('lectura de PDF', () => {
     expect(await code(readPdf(pdf, { ...PDF_LIMITS, ms: 1 }))).toBe('timeout');
     expect(await code(readPdf(pdf))).toBe('ok');
   });
+  it('un PDF que se infla al abrirse se corta y no afecta al siguiente', async () => {
+    const zip = deflateSync(Buffer.alloc(400 * 1024 * 1024, ' '), { level: 1 });
+    const head = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 9 9]/Contents 4 0 R>>endobj\n';
+    const bomb = Buffer.concat([
+      Buffer.from(`${head}4 0 obj<</Length ${zip.length}/Filter/FlateDecode>>stream\n`),
+      zip,
+      Buffer.from('\nendstream endobj\ntrailer<</Root 1 0 R>>\n%%EOF'),
+    ]);
+    expect(await code(readPdf(bomb))).toBe('memory');
+    expect(await code(readPdf(makePdf(['texto suficiente para no estar vacío'])))).toBe('ok');
+  }, 30_000);
   it('procesa uno a la vez', async () => {
     const pdf = makePdf(['texto suficiente para no estar vacío']);
     const first = readPdf(pdf);

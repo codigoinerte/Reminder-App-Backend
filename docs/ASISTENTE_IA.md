@@ -96,8 +96,9 @@ automáticas).
 - Se suben solo desde el panel: hasta 20 por usuario, 10 MB, 200 páginas y 300 000 caracteres. Sin OCR:
   un documento escaneado se rechaza con un aviso.
 - El archivo no se guarda. Queda su texto, cifrado y en fragmentos (`ai_documents`, `ai_document_chunks`).
-- `pdf.ts` lo lee en un hilo aparte, con 256 MB y 20 segundos como máximo, sin variables de entorno y uno a
-  la vez. El hilo contiene fallos y consumo; no es un aislamiento de seguridad completo.
+- `pdf.ts` lo lee en un proceso aparte, con 260 MB y 20 segundos como máximo, sin variables de entorno y
+  uno a la vez. Con un hilo, un PDF de 1 MB preparado para inflarse a 1 GB reiniciaba el contenedor entero.
+  Contiene fallos y consumo; no es un aislamiento de seguridad completo.
 - Cada PDF se usa solo donde se asigna (chat propio, contacto o grupo; hasta 5 en cada uno). La consulta
   filtra siempre por usuario: un ID ajeno no devuelve nada.
 - `retrieval.ts` elige hasta 6 fragmentos por palabras (BM25), en memoria. Con poco texto (15 000 caracteres, unas 4 páginas)

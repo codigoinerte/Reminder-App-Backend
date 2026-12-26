@@ -12,7 +12,7 @@ despliega hasta que el dueño del proyecto lo indique.
 |---|---|---|
 | 1 | IA en el chat propio, panel, términos | Probada con WhatsApp real en local. **Falta el APK instalado, el cierre a los 30 min en vivo y desplegar** |
 | 2 | Chats individuales: no disponible, horario, contexto, pausa si respondes tú | Probada con un contacto real en local, incluido un intento de engaño. **Falta desplegar** |
-| 3 | PDF (se suben solo desde el panel) y grupos (solo con `/chat`) | Código, panel y pruebas listos. **Falta probarla con un grupo y un PDF reales y desplegar** |
+| 3 | PDF (se suben solo desde el panel) y grupos (solo con `/chat`) | Código, panel y pruebas listos. PDF probado en el chat propio con WhatsApp real. **Falta probar un grupo real, un PDF con un contacto y desplegar** |
 | 4 | Gmail y Calendar por MCP, solo lectura, solo en el chat propio | Pendiente |
 
 Comprobado con WhatsApp real (26 de diciembre de 2026, OpenRouter): `/ayuda`, `/chat`, `/startai`,

@@ -10,13 +10,17 @@ despliega hasta que el dueño del proyecto lo indique.
 
 | Fase | Qué incluye | Estado |
 |---|---|---|
-| 1 | IA en el chat propio, panel, términos | Código y pruebas listos. **Falta la prueba con WhatsApp real** |
+| 1 | IA en el chat propio, panel, términos | Probada con WhatsApp real en local. **Falta el APK instalado, el cierre a los 30 min en vivo y desplegar** |
 | 2 | Chats individuales: no disponible, horario, contexto, pausa si respondes tú | Pendiente |
 | 3 | PDF (se suben solo desde el panel) y grupos (solo con comando) | Pendiente |
 | 4 | Gmail y Calendar por MCP, solo lectura, solo en el chat propio | Pendiente |
 
-Lo que **no** se ha probado: mensajes reales de WhatsApp, respuestas reales de un proveedor con una
-API key válida, y el APK instalado contra esta versión.
+Comprobado con WhatsApp real (26 de diciembre de 2026, OpenRouter): `/ayuda`, `/chat`, `/startai`,
+conversación, `/config` y `/endai`; sin comando no se llama a la IA y al cerrar no queda historial.
+
+Lo que **no** se ha probado: el cierre automático a los 30 minutos en vivo (sí con pruebas
+automáticas), los otros tres proveedores con una clave válida, el bloqueo de `/webhook` en Apache y
+el APK instalado contra esta versión.
 
 ## Cómo funciona
 

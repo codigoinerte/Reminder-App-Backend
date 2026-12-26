@@ -22,9 +22,14 @@ export async function syncWebhook(userId: string, instanceName: string, enabled:
   return ok;
 }
 
-/** Vuelve a registrar los webhooks: se pierden si la instancia se borra y se crea de nuevo. */
-export async function syncAll(): Promise<void> {
-  for (const u of await repo.listEnabled()) await syncWebhook(u.userId, u.instanceName, true);
+/**
+ * Vuelve a registrar los webhooks: se pierden si la instancia se borra y se crea de nuevo.
+ * Devuelve false si alguno falló.
+ */
+export async function syncAll(): Promise<boolean> {
+  let ok = true;
+  for (const u of await repo.listEnabled()) ok = (await syncWebhook(u.userId, u.instanceName, true)) && ok;
+  return ok;
 }
 
 const MINUTE = 60_000;
@@ -45,9 +50,13 @@ export function startAiJobs(): void {
       }
     };
   };
-  const sync = guard('syncAll', syncAll);
+  // Al arrancar, Evolution puede tardar más que el backend: si falla, se reintenta pronto.
+  const sync = async (): Promise<void> => {
+    let ok = false;
+    await guard('syncAll', async () => void (ok = await syncAll()))();
+    setTimeout(sync, ok ? 10 * MINUTE : MINUTE / 2).unref();
+  };
   setInterval(guard('closeIdle', () => closeIdle()), MINUTE).unref();
-  setInterval(sync, 10 * MINUTE).unref();
   setInterval(guard('purge', () => repo.purgeOld(new Date())), 60 * MINUTE).unref();
   void sync();
 }

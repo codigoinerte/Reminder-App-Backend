@@ -131,6 +131,21 @@ Todas las rutas, salvo `/health` y `/auth/*`, exigen `Authorization: Bearer <tok
 
 Además, `GET /health` es el healthcheck.
 
+### Asistente IA (opcional)
+
+Solo existe con `AI_ENABLED=true`. Detalle, decisiones y pendientes en
+[`docs/ASISTENTE_IA.md`](docs/ASISTENTE_IA.md).
+
+| Método | Ruta | Descripción |
+| ------ | ---- | ----------- |
+| GET / PUT | `/ai/settings` | Estado completo / instrucciones y límites. |
+| PUT | `/ai/enabled` | Enciende (exige consentimiento y proveedor) o apaga. |
+| PUT | `/ai/active` | Elige el proveedor en uso. |
+| PUT / DELETE | `/ai/providers/:provider` | Guarda (cifrada) o elimina una API key. Nunca se devuelve. |
+| POST | `/ai/providers/:provider/test` | Prueba la clave y el modelo. |
+| GET | `/ai/providers/:provider/models` | Modelos disponibles. |
+| POST | `/webhook/evolution` | Avisos de Evolution. Solo red interna, con secreto. |
+
 ### Forma de un recordatorio (POST/PUT body)
 
 ```json
@@ -207,6 +222,7 @@ El esquema está en `src/db/migrate.ts` (idempotente: se puede correr siempre).
 - **`schedule_times`**: cada hora del recordatorio, con su próximo disparo.
 - **`schedule_recipients`**: destinatarios (persona o grupo) y si se personaliza `{nombre}`.
 - **`schedule_deliveries`**: cola de entregas con estado, intentos, error y hora de envío.
+- **`ai_*`**: asistente IA (configuración, claves cifradas, conversación temporal y uso).
 
 Al eliminar un recordatorio o la cuenta se borran en cascada sus destinatarios y entregas.
 

@@ -64,6 +64,11 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       # Máximo de destinatarios por recordatorio (1 a 10).
       MAX_RECIPIENTS: ${MAX_RECIPIENTS:-5}
+      # Asistente IA. Apagado por defecto; ver docs/ASISTENTE_IA.md.
+      AI_ENABLED: ${AI_ENABLED:-false}
+      SECRETS_MASTER_KEY: ${SECRETS_MASTER_KEY:-}
+      EVOLUTION_WEBHOOK_SECRET: ${EVOLUTION_WEBHOOK_SECRET:-}
+      AI_TRUST_LID_SELF_CHAT: ${AI_TRUST_LID_SELF_CHAT:-false}
     depends_on:
       - evolution
       - appdb
@@ -117,6 +122,8 @@ services:
       LOG_LEVEL: ERROR,WARN
       LOG_COLOR: "false"
       LOG_BAILEYS: error
+      # Evolution imprime cada mensaje recibido aunque LOG_LEVEL no lo pida: esto lo evita.
+      NODE_OPTIONS: --require=/opt/quiet-messages.cjs
       # Cache en Redis.
       CACHE_REDIS_ENABLED: "true"
       CACHE_REDIS_URI: redis://evolution_redis:6379/0
@@ -124,6 +131,7 @@ services:
       CACHE_LOCAL_ENABLED: "false"
     volumes:
       - evolution_instances:/evolution/instances
+      - ./evolution/quiet-messages.cjs:/opt/quiet-messages.cjs:ro
     depends_on:
       - evolution_db
       - evolution_redis

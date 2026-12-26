@@ -1,0 +1,124 @@
+# Asistente IA: estado, decisiones y próximos pasos
+
+Constancia de lo avanzado, para retomarlo sin releer todo el código. Actualízalo al cerrar cada
+fase. Reemplaza al plan de julio de 2026 (`reminder-app/AI_PLATFORM_PLAN.md`).
+
+**Rama:** `feature/asistente-ia`, en este repo y en `reminder-web`. No se integra a `main` ni se
+despliega hasta que el dueño del proyecto lo indique.
+
+## Estado (26 de diciembre de 2026)
+
+| Fase | Qué incluye | Estado |
+|---|---|---|
+| 1 | IA en el chat propio, panel, términos | Código y pruebas listos. **Falta la prueba con WhatsApp real** |
+| 2 | Chats individuales: no disponible, horario, contexto, pausa si respondes tú | Pendiente |
+| 3 | PDF (se suben solo desde el panel) y grupos (solo con comando) | Pendiente |
+| 4 | Gmail y Calendar por MCP, solo lectura, solo en el chat propio | Pendiente |
+
+Lo que **no** se ha probado: mensajes reales de WhatsApp, respuestas reales de un proveedor con una
+API key válida, y el APK instalado contra esta versión.
+
+## Cómo funciona
+
+```
+WhatsApp → Evolution → POST /webhook/evolution (red interna, secreto por instancia)
+  → incoming.ts   ¿es mío, en mi propio chat y reciente?   si no, se descarta sin guardar
+  → pipeline.ts   ¿hay comando o chat abierto?             si no, se descarta sin guardar
+  → providers.ts  llamada al proveedor elegido
+  → guard.ts      revisión de la respuesta
+  → Evolution     respuesta citando el mensaje, siempre al número del dueño
+```
+
+| Archivo | Responsabilidad |
+|---|---|
+| `src/ai/incoming.ts` | Lee el aviso de Evolution y decide si es del chat propio |
+| `src/ai/commands.ts` | `/ayuda`, `/startai`, `/endai`, `/chat`, `/config` |
+| `src/ai/pipeline.ts` | Orden de los controles; `ask()` es lo único que llama a la IA |
+| `src/ai/prompt.ts` | Reglas del modelo y mensaje citado como dato |
+| `src/ai/guard.ts` | Texto oculto, enlaces, fuga de reglas, API keys pegadas |
+| `src/ai/providers.ts` | OpenRouter, OpenAI, Gemini y Anthropic (direcciones fijas) |
+| `src/ai/aiRepo.ts` | Tablas `ai_*` |
+| `src/ai/secrets.ts` | Cifrado AES-256-GCM y secreto del webhook |
+| `src/ai/webhook.ts` | Registro del webhook y tareas periódicas |
+| `src/routes/ai.ts`, `src/routes/webhook.ts` | Panel y receptor |
+| `reminder-web/src/pages/AssistantPage.tsx`, `src/lib/ai.ts` | Panel web |
+
+## Decisiones
+
+- **`AI_ENABLED=false` por defecto.** Apagado, las rutas nuevas no existen y todo sigue como antes.
+- **El APK no se toca.** `src/apk.contract.integration.test.ts` fija lo que su cliente envía y
+  espera, y corre con la IA apagada y encendida. Si falla, el cambio rompe teléfonos instalados.
+- **Sin comando ni chat abierto, cero llamadas a la IA.** Hay pruebas dedicadas a esa regla.
+- **El historial es temporal:** se borra con `/endai` o a los 30 minutos sin actividad, con un
+  último mensaje en cursiva. Va cifrado mientras existe.
+- **Las API keys solo se cargan en el panel.** Si alguien pega una en el chat, no se usa ni se guarda.
+- **Enlaces:** la respuesta pierde todo enlace que no estuviera en la conversación. Es estricto a
+  propósito; se ajusta en `removeUnknownLinks`.
+- **Sin panel de administrador aparte:** cada usuario registrado usa su propia clave, bajo su
+  responsabilidad (consentimiento guardado con versión y fecha).
+
+## Mensajes engañosos
+
+Los filtros se pueden esquivar. La garantía es que un modelo engañado **no tiene nada que filtrar ni
+cómo actuar**: no recibe herramientas, claves ni datos de otros chats, y el destino de la respuesta
+sale de la base de datos. Mantener esto en las fases 2 a 4:
+
+1. Permisos en código, nunca en el prompt.
+2. Un chat de terceros no accede a historial ajeno, correo, calendario, claves ni configuración.
+3. Comandos de control solo del dueño y solo en su chat.
+4. Citas, PDF y correos son datos: delimitados, limpios y marcados.
+5. Toda respuesta se revisa antes de enviarse.
+6. Acciones con efecto: confirmación del dueño validada por el servidor.
+7. Ante un fallo de control, no se llama al proveedor.
+8. Una fase no se cierra si un ataque de prueba accede a datos o ejecuta algo.
+
+## Hallazgos que conviene recordar
+
+- **Evolution 2.3.7 imprime cada mensaje recibido** (`console.log`), aunque `LOG_LEVEL` no lo pida.
+  Comprobado en la imagen de producción. Ya ocurría antes de la IA. `evolution/quiet-messages.cjs`
+  lo evita, pero hay que **recrear el contenedor `evolution`** para que se aplique.
+- **`@lid` y el chat propio:** Baileys 7.0.0-rc.9 saca `remoteJidAlt` del emisor y Evolution lo pone
+  como chat. En teoría, un mensaje tuyo a otra persona podría parecer de tu propio chat. Por eso, con
+  `AI_TRUST_LID_SELF_CHAT=false`, esos mensajes solo aceptan comandos explícitos.
+- **Expresiones regulares:** una versión inicial del filtro de enlaces podía congelar el proceso
+  entero con un texto preparado. Las repeticiones deben ir acotadas; hay una prueba de tiempo.
+- **Vista previa de enlaces:** se envía `linkPreview: false`, porque si no Evolution abriría por su
+  cuenta los enlaces que escriba la IA.
+- **Errores de proveedores:** OpenAI repite la API key en su mensaje de error. Nunca mostrarlos ni
+  registrarlos tal cual.
+
+## Paso 0: prueba con WhatsApp real (pendiente)
+
+1. En `.env`: `AI_ENABLED=true`, y genera `SECRETS_MASTER_KEY` y `EVOLUTION_WEBHOOK_SECRET` con
+   `openssl rand -hex 32`. Deja `AI_TRUST_LID_SELF_CHAT=false`.
+2. Aplica la migración y recrea `backend` y `evolution`. Agrega el bloque `/webhook` a Apache.
+3. En la web, **Asistente IA**: guarda la clave, prueba la conexión y enciende.
+4. En tu propio chat escribe `/ayuda`. Si no contesta, el identificador no llega como se espera:
+   revisar `toSelfMessage` en `incoming.ts`.
+5. Escribe `/startai`:
+   - Si se inicia el chat, no hay nada más que ajustar.
+   - Si dice que solo puede atender `/chat`, tu cuenta usa `@lid`. Escribe `/ayuda` a **otra
+     persona de confianza**. Si el bot te contesta en tu propio chat, el riesgo es real: deja el
+     valor en `false`. Si no pasa nada, puedes poner `AI_TRUST_LID_SELF_CHAT=true`.
+6. Prueba `/chat` respondiendo a un mensaje, `/endai`, y espera 30 minutos con un chat abierto.
+7. Con el APK: entrar, listar, crear, editar, pausar y borrar un recordatorio.
+
+## Fase 4: lo averiguado sobre Google
+
+- Hay MCP oficial: `https://gmailmcp.googleapis.com/mcp/v1` y
+  `https://calendarmcp.googleapis.com/mcp/v1`, con OAuth.
+- El de Gmail también puede enviar y mandar a la papelera: pedir solo permisos de lectura y permitir
+  una lista fija de herramientas en el backend.
+- Uso personal: hay una configuración rápida sin verificación, solo para la cuenta propia. Falta
+  comprobar que sirva fuera de clientes como Claude.
+- Abrirlo a otros usuarios: `gmail.readonly` es un permiso restringido y exige verificación de Google
+  y auditoría externa anual. No se encontró una exención por usar MCP.
+- Guías: [Gmail](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server),
+  [Calendar](https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server).
+
+## Pruebas
+
+```bash
+npm test                    # unitarias
+npm run test:integration    # Postgres real: IA de punta a punta y contrato del APK (requiere Docker)
+```

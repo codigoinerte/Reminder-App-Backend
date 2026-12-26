@@ -231,6 +231,11 @@ docker compose up -d --build backend
 > Esta versión añade columnas para recuperar la contraseña: tras reconstruir, corre la
 > migración (idempotente) con `docker compose run --rm backend npm run migrate:prod`.
 
+> **Asistente IA:** añade tablas `ai_*` (misma migración) y un filtro que evita que Evolution guarde
+> los mensajes en sus logs. Para aplicarlo hay que recrear también ese contenedor:
+> `docker compose up -d evolution`. Sin `AI_ENABLED=true` lo demás no cambia. Ver
+> `docs/ASISTENTE_IA.md`.
+
 ### Imagen Docker (ligera)
 
 El `Dockerfile` tiene 3 etapas: `deps` (solo dependencias de producción), `build` (compila

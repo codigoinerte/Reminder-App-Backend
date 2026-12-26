@@ -23,6 +23,11 @@
 <VirtualHost *:80>
     ServerName reminderapp.tester.org.pe
 
+    # Los avisos de Evolution llegan por la red interna de Docker: desde internet, nunca.
+    <Location "/webhook">
+        Require all denied
+    </Location>
+
     # Reverse proxy hacia el backend en Docker (localhost del host, puerto 7002).
     ProxyPreserveHost On
     ProxyPass        /  http://127.0.0.1:7002/

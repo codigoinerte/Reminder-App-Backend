@@ -11,7 +11,7 @@ despliega hasta que el dueño del proyecto lo indique.
 | Fase | Qué incluye | Estado |
 |---|---|---|
 | 1 | IA en el chat propio, panel, términos | Probada con WhatsApp real en local. **Falta el APK instalado, el cierre a los 30 min en vivo y desplegar** |
-| 2 | Chats individuales: no disponible, horario, contexto, pausa si respondes tú | Código, panel y pruebas listos. **Falta probarla con un contacto real** |
+| 2 | Chats individuales: no disponible, horario, contexto, pausa si respondes tú | Probada con un contacto real en local. **Falta revisar el texto de un intento de engaño y desplegar** |
 | 3 | PDF (se suben solo desde el panel) y grupos (solo con comando) | Pendiente |
 | 4 | Gmail y Calendar por MCP, solo lectura, solo en el chat propio | Pendiente |
 
@@ -79,8 +79,12 @@ Archivos: `src/ai/auto.ts` (flujo), `autoRepo.ts` (tablas `ai_contacts` y `ai_co
 Límite conocido: si en un mensaje escrito a mano WhatsApp no informa el número del destinatario
 (cuentas `@lid`), la pausa no se activa. En la prueba real siempre lo informó.
 
-Prueba real pendiente: agregar a una persona de confianza en modo aviso y luego en modo IA; que
-escriba varios mensajes seguidos; responderle a mano y comprobar la pausa.
+Comprobado con un contacto real (26 de diciembre de 2026): aviso fijo, respuesta con IA, límite diario,
+pausa al responder a mano (cancela lo pendiente y borra la conversación), silencio durante la pausa y
+reanudación al terminar. Mensajes de otros chats en ese rato: ninguno se atendió ni se registró.
+
+Sin comprobar en vivo: una sola respuesta a tres mensajes con la espera de 10 segundos (sí con pruebas
+automáticas) y qué contesta el modelo a un intento de engaño.
 
 ## Decisiones
 

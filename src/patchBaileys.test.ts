@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest';
 type Patch = { file: string; before: string; after: string };
 const { patch, PATCHES } = createRequire(import.meta.url)('../evolution/patch-baileys.cjs') as {
   patch: (source: string, item: Patch) => { source: string; result: string };
-  PATCHES: [Patch, Patch];
+  PATCHES: [Patch, Patch, Patch];
 };
-const [loopFix, batchFix] = PATCHES;
+const [loopFix, batchFix, chatFix] = PATCHES;
 
 // Reproduce el bucle de Baileys 7.0.0-rc.9 con el que se pierden los mensajes atrasados.
 const LOOP = `
@@ -103,5 +103,26 @@ describe('lotes de mensajes atrasados', () => {
     c.ws.emit('close');
     await c.frames(1, { offline: '0' });
     expect(c.count()).toBe(2);
+  });
+});
+
+describe('número del chat en cuentas con @lid', () => {
+  const ME = '51900000001@s.whatsapp.net';
+  const OTHER = '51999111222@s.whatsapp.net';
+  const alt = (source: string, chatId: string, senderAlt: string | undefined, fromMe = true) =>
+    new Function(
+      'chatId', 'fromMe', 'addressingContext', 'isMe', 'isMeLid', 'isJidGroup',
+      `return ({ ${source} }).remoteJidAlt`
+    )(chatId, fromMe, { senderAlt }, (j?: string) => j === ME, (j?: string) => j === 'yo@lid', (j: string) => j.endsWith('@g.us'));
+
+  it('sin parche, un mensaje a otra persona puede parecer de mi propio chat', () => {
+    expect(alt(chatFix.before, 'otra@lid', ME)).toBe(ME);
+  });
+  it('con parche, mi número solo aparece si el chat es el mío', () => {
+    const { source } = patch(chatFix.before, chatFix);
+    expect(alt(source, 'otra@lid', ME)).toBeUndefined();
+    expect(alt(source, 'yo@lid', ME)).toBe(ME);
+    expect(alt(source, 'otra@lid', OTHER)).toBe(OTHER);
+    expect(alt(source, 'otra@lid', OTHER, false)).toBe(OTHER);
   });
 });

@@ -88,8 +88,11 @@ sale de la base de datos. Mantener esto en las fases 2 a 4:
   (de qué tipo de chat viene, si es tuyo, si es un comando, cuántos segundos tiene), nunca el texto
   ni los números. Sin avisos, el problema está en Evolution. Apagar al terminar.
 - **`@lid` y el chat propio:** Baileys 7.0.0-rc.9 saca `remoteJidAlt` del emisor y Evolution lo pone
-  como chat. En teoría, un mensaje tuyo a otra persona podría parecer de tu propio chat. Por eso, con
-  `AI_TRUST_LID_SELF_CHAT=false`, esos mensajes solo aceptan comandos explícitos.
+  como chat. En teoría, un mensaje tuyo a otra persona podría parecer de tu propio chat. En la
+  prueba real no ocurrió en 388 mensajes, y `patch-baileys.cjs` lo impide comparando con el
+  destinatario verdadero. `AI_TRUST_LID_SELF_CHAT=true` (necesario para `/startai` en estas cuentas)
+  solo es seguro si los logs de Evolution muestran `decode-wa-message.js: aplicado`. Con `false`,
+  esos mensajes solo aceptan comandos explícitos.
 - **Expresiones regulares:** una versión inicial del filtro de enlaces podía congelar el proceso
   entero con un texto preparado. Las repeticiones deben ir acotadas; hay una prueba de tiempo.
 - **Vista previa de enlaces:** se envía `linkPreview: false`, porque si no Evolution abriría por su
@@ -107,9 +110,9 @@ sale de la base de datos. Mantener esto en las fases 2 a 4:
    revisar `toSelfMessage` en `incoming.ts`.
 5. Escribe `/startai`:
    - Si se inicia el chat, no hay nada más que ajustar.
-   - Si dice que solo puede atender `/chat`, tu cuenta usa `@lid`. Escribe `/ayuda` a **otra
-     persona de confianza**. Si el bot te contesta en tu propio chat, el riesgo es real: deja el
-     valor en `false`. Si no pasa nada, puedes poner `AI_TRUST_LID_SELF_CHAT=true`.
+   - Si dice que solo puede atender `/chat`, tu cuenta usa `@lid`. Comprueba en los logs de Evolution
+     que aparezca `Utils/decode-wa-message.js: aplicado`, pon `AI_TRUST_LID_SELF_CHAT=true` y recrea
+     `backend`.
 6. Prueba `/chat` respondiendo a un mensaje, `/endai`, y espera 30 minutos con un chat abierto.
 7. Con el APK: entrar, listar, crear, editar, pausar y borrar un recordatorio.
 

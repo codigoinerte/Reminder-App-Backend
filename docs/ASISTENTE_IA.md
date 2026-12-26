@@ -57,7 +57,7 @@ Quien escribe es un tercero, así que las reglas son más estrictas que en el ch
   para ese contacto. Horario opcional por contacto, en la zona del usuario; puede cruzar la medianoche.
 - **Si el usuario responde a mano**, ese contacto se pausa (60 minutos, configurable), se cancela lo
   pendiente y se borra la conversación.
-- **Varios mensajes seguidos, una respuesta:** se esperan 6 segundos tras el último. Lo pendiente está en
+- **Varios mensajes seguidos, una respuesta:** se esperan 10 segundos tras el último (con 6, en la prueba real, tres mensajes dieron dos respuestas). Lo pendiente está en
   memoria: si el backend se reinicia en ese momento, esos mensajes quedan sin respuesta automática.
 - **La primera respuesta de la IA dice que es automática.** Lo pone el código, no el modelo.
 - **Ante un fallo o un límite se calla:** el contacto nunca ve errores. Audios e imágenes sin texto no

@@ -18,7 +18,7 @@ import { isWithin } from './schedule.js';
 export const AI_HEADER = '_Respuesta automática con IA_\n\n';
 
 /** Espera tras el último mensaje, para contestar una vez a varios seguidos. Ajustable en pruebas. */
-export const TIMING = { waitMs: 6000 };
+export const TIMING = { waitMs: 10_000 };
 const MAX_BATCH = 10;
 
 type Pending = { texts: string[]; timer?: NodeJS.Timeout; running: boolean };

@@ -100,7 +100,7 @@ automáticas).
   la vez. El hilo contiene fallos y consumo; no es un aislamiento de seguridad completo.
 - Cada PDF se usa solo donde se asigna (chat propio, contacto o grupo; hasta 5 en cada uno). La consulta
   filtra siempre por usuario: un ID ajeno no devuelve nada.
-- `retrieval.ts` elige hasta 6 fragmentos por palabras (BM25), en memoria. Con poco texto (6000 caracteres)
+- `retrieval.ts` elige hasta 6 fragmentos por palabras (BM25), en memoria. Con poco texto (15 000 caracteres, unas 4 páginas)
   se envía completo. No entiende sinónimos; si hiciera falta, el paso siguiente son embeddings.
 - Los fragmentos van marcados como datos y no se guardan en la conversación.
 - `unpdf` queda en 1.6.2: la versión 3 exige Node 22 y no corre en Node 20.

@@ -3,8 +3,8 @@ export type Chunk = { document: string; page: number; text: string };
 
 const CHUNK_CHARS = 900;
 const OVERLAP = 120;
-/** Hasta aquí se envían los documentos completos: así la IA también puede resumirlos. */
-export const WHOLE_CHARS = 6000;
+/** Hasta aquí (unas 4 páginas) se envían completos: así la IA puede resumir un CV o una lista corta. */
+export const WHOLE_CHARS = 15_000;
 const TOP = 6;
 
 /** Fragmentos de una página, cortados donde termina una línea o frase si se puede. */

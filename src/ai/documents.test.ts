@@ -58,6 +58,11 @@ describe('búsqueda en documentos', () => {
     expect(picked).toContain(target);
     expect(picked.length).toBeLessThanOrEqual(6);
   });
+  it('un CV de dos páginas va completo aunque la pregunta no coincida con su texto', () => {
+    const cv = splitPage('Experiencia en proyectos web con equipos pequeños. '.repeat(190)).map((text, i) => ({ document: 'CV', page: i < 6 ? 1 : 2, text }));
+    expect(cv.reduce((n, c) => n + c.text.length, 0)).toBeGreaterThan(9000);
+    expect(pickChunks(cv, 'hazme un resumen')).toHaveLength(cv.length);
+  });
   it('un documento corto va completo y, sin coincidencias, va el comienzo', () => {
     expect(pickChunks(many.slice(0, 3), 'nada')).toHaveLength(3);
     expect(many.reduce((n, c) => n + c.text.length, 0)).toBeGreaterThan(WHOLE_CHARS);

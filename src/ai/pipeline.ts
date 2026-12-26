@@ -1,8 +1,8 @@
 /**
- * De un mensaje en el chat propio a una respuesta. Orden pensado para que lo que no corresponde
+ * De un mensaje a una respuesta. Aquí se atiende el chat propio; los contactos, en auto.ts. Orden pensado para que lo que no corresponde
  * se descarte antes de guardar nada y SIEMPRE antes de llamar al proveedor.
  *
- * El destino de toda respuesta es `user.phone`, leído de la base: ni el mensaje ni el modelo
+ * El destino de toda respuesta del chat propio es `user.phone`, leído de la base: ni el mensaje ni el modelo
  * pueden cambiarlo.
  */
 import { config } from '../config.js';
@@ -10,9 +10,11 @@ import * as evolution from '../evolution.js';
 import * as users from '../usersRepo.js';
 import type { UserRecord } from '../usersRepo.js';
 import * as repo from './aiRepo.js';
+import { handleContactMessage } from './auto.js';
+import * as auto from './autoRepo.js';
 import { parseCommand, type Command } from './commands.js';
 import { BOT_MARK, checkReply, looksLikeApiKey } from './guard.js';
-import { describeEvent, readEvent, toSelfMessage, type SelfMessage } from './incoming.js';
+import { describeEvent, readEvent, toContactMessage, toSelfMessage, type SelfMessage } from './incoming.js';
 import { newCanary, systemPrompt, userContent } from './prompt.js';
 import { AI_ERROR_TEXT, AiError, chat, PROVIDER_NAMES } from './providers.js';
 
@@ -72,9 +74,10 @@ export async function handleEvent(body: unknown, now: Date = new Date()): Promis
 
   for (const item of Array.isArray(event.data) ? event.data : [event.data]) {
     const msg = toSelfMessage(item, user.phone, now, config.ai.trustLidSelfChat);
-    if (!msg) continue;
+    const other = !msg && settings.autoEnabled ? toContactMessage(item, user.phone, now) : null;
     try {
-      await handleMessage({ user, settings, msg, now });
+      if (msg) await handleMessage({ user, settings, msg, now });
+      else if (other) await handleContactMessage(user, settings, other, now);
     } catch (err) {
       // Solo el tipo de error: su detalle podría incluir parte del mensaje.
       console.error('[ai] error atendiendo un mensaje:', (err as Error)?.name);
@@ -135,8 +138,17 @@ async function configReply({ user, settings, now }: Ctx, args: string, sessionId
   if (list.length === 0) return TEXT.noProvider;
 
   let active = settings.provider;
-  if (args) {
-    const wanted = args.toLowerCase().replace(/^proveedor\s+/, '');
+  let autoOn = settings.autoEnabled;
+  const wanted = args.toLowerCase().replace(/^proveedor\s+/, '');
+  const autoArg = /^auto\s+(on|off)$/.exec(wanted)?.[1];
+  if (autoArg) {
+    autoOn = autoArg === 'on';
+    // Encender por primera vez exige leer y aceptar las condiciones en el panel.
+    if (autoOn && settings.autoConsentVersion !== auto.AUTO_CONSENT_VERSION) {
+      return '_Enciende las respuestas automáticas por primera vez desde el panel._';
+    }
+    await auto.setAuto(user.id, autoOn);
+  } else if (args) {
     const choice = /^\d$/.test(wanted) ? list[Number(wanted) - 1] : list.find((p) => p.provider === wanted);
     if (!choice || !(await repo.setActiveProvider(user.id, choice.provider))) {
       return '_Ese proveedor no está configurado. Escribe /config para ver los disponibles._';
@@ -152,8 +164,9 @@ async function configReply({ user, settings, now }: Ctx, args: string, sessionId
     ),
     `Chat: ${sessionId ? 'abierto' : 'cerrado'}`,
     `Consultas: ${usage.hour}/${settings.hourlyLimit} esta hora, ${usage.day}/${settings.dailyLimit} hoy`,
+    `Respuestas automáticas: ${autoOn ? 'encendidas' : 'apagadas'}`,
     '',
-    'Para cambiar de proveedor: /config 1. Lo demás se ajusta en el panel.',
+    'Para cambiar de proveedor: /config 1. Respuestas automáticas: /config auto on, /config auto off. Lo demás se ajusta en el panel.',
   ].join('\n');
 }
 

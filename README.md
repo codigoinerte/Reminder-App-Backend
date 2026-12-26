@@ -144,6 +144,10 @@ Solo existe con `AI_ENABLED=true`. Detalle, decisiones y pendientes en
 | PUT / DELETE | `/ai/providers/:provider` | Guarda (cifrada) o elimina una API key. Nunca se devuelve. |
 | POST | `/ai/providers/:provider/test` | Prueba la clave y el modelo. |
 | GET | `/ai/providers/:provider/models` | Modelos disponibles. |
+| GET / PUT | `/ai/auto` | Respuestas automáticas: estado / encender (exige consentimiento) o apagar. |
+| PUT | `/ai/auto/settings` | Minutos de pausa y límite diario. |
+| PUT / DELETE | `/ai/auto/contacts/:phone` | Agrega, cambia o quita un contacto. |
+| POST | `/ai/auto/contacts/:phone/resume` | Quita la pausa. |
 | POST | `/webhook/evolution` | Avisos de Evolution. Solo red interna, con secreto. |
 
 ### Forma de un recordatorio (POST/PUT body)

@@ -2,12 +2,13 @@
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import * as repo from '../ai/aiRepo.js';
+import * as auto from '../ai/autoRepo.js';
 import { AI_ERROR_TEXT, AiError, listModels, MODEL_RE, PROVIDERS, testConnection, type ProviderId } from '../ai/providers.js';
 import { syncWebhook } from '../ai/webhook.js';
 import { requireAuth, type AuthedRequest } from '../auth.js';
 import { aiLimiter, aiProviderLimiter } from '../middleware/rateLimit.js';
 import * as users from '../usersRepo.js';
-import { parse } from '../validation.js';
+import { parse, phoneSchema } from '../validation.js';
 
 /** Al cambiar lo que se acepta al encender la IA, subir esta versión (y el texto en la web). */
 export const AI_CONSENT_VERSION = '2026-12-26';
@@ -148,3 +149,97 @@ aiRouter.post('/providers/:provider/test', aiProviderLimiter, (req: AuthedReques
 aiRouter.get('/providers/:provider/models', aiProviderLimiter, (req: AuthedRequest, res) =>
   withKey(req, res, async (provider, c) => ({ models: await listModels(provider, c.apiKey) }))
 );
+
+// ---------- Respuestas automáticas a contactos ----------
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const autoPreferencesSchema = z.strictObject({
+  pauseMinutes: z.int('Pausa inválida').min(5, 'La pausa va de 5 a 1440 minutos').max(1440, 'La pausa va de 5 a 1440 minutos'),
+  dailyLimit: z.int('Límite inválido').min(1, 'El límite diario va de 1 a 500').max(500, 'El límite diario va de 1 a 500'),
+});
+const contactSchema = z
+  .strictObject({
+    name: z.string('Nombre inválido').trim().min(1, 'Escribe un nombre').max(100, 'El nombre es muy largo'),
+    mode: z.enum(['away', 'ai'], 'Modo inválido'),
+    text: z.string('Texto inválido').trim().min(1, 'Escribe el mensaje o el contexto').max(4000, 'El contexto admite hasta 4000 caracteres'),
+    enabled: z.boolean('Valor inválido'),
+    schedule: z
+      .strictObject({
+        days: z
+          .array(z.int().min(0).max(6), 'Días inválidos')
+          .min(1, 'Elige al menos un día')
+          .max(7, 'Días inválidos')
+          .transform((d) => [...new Set(d)].sort()),
+        from: z.string('Hora inválida').regex(HHMM, 'Hora inválida'),
+        to: z.string('Hora inválida').regex(HHMM, 'Hora inválida'),
+      })
+      .refine((s) => s.from !== s.to, 'La hora de inicio y la de fin deben ser distintas')
+      .nullable(),
+  })
+  .refine((c) => c.mode === 'ai' || c.text.length <= 1000, 'El aviso admite hasta 1000 caracteres');
+
+async function autoState(userId: string) {
+  const [s, contacts, usedToday] = await Promise.all([
+    repo.getSettings(userId),
+    auto.listContacts(userId),
+    auto.autoUsage(userId, new Date()),
+  ]);
+  return {
+    enabled: s.autoEnabled,
+    consentRequired: s.autoConsentVersion !== auto.AUTO_CONSENT_VERSION,
+    consentVersion: auto.AUTO_CONSENT_VERSION,
+    pauseMinutes: s.autoPauseMinutes,
+    dailyLimit: s.autoDailyLimit,
+    usedToday,
+    maxContacts: auto.MAX_CONTACTS,
+    contacts,
+  };
+}
+
+aiRouter.get('/auto', async (req: AuthedRequest, res) => {
+  res.json(await autoState(req.userPhone!));
+});
+
+aiRouter.put('/auto', async (req: AuthedRequest, res) => {
+  const p = parse(enabledSchema, req.body);
+  if (!p.ok) return res.status(400).json({ error: p.error });
+  const userId = req.userPhone!;
+  if (p.data.enabled) {
+    const s = await repo.getSettings(userId);
+    if (!s.enabled) return res.status(409).json({ error: 'Primero enciende el asistente IA' });
+    if (s.autoConsentVersion !== auto.AUTO_CONSENT_VERSION && p.data.consentVersion !== auto.AUTO_CONSENT_VERSION) {
+      return res.status(409).json({ error: 'Debes aceptar las condiciones de las respuestas automáticas' });
+    }
+  }
+  await auto.setAuto(userId, p.data.enabled);
+  res.json(await autoState(userId));
+});
+
+aiRouter.put('/auto/settings', async (req: AuthedRequest, res) => {
+  const p = parse(autoPreferencesSchema, req.body);
+  if (!p.ok) return res.status(400).json({ error: p.error });
+  await auto.savePreferences(req.userPhone!, p.data);
+  res.json(await autoState(req.userPhone!));
+});
+
+aiRouter.put('/auto/contacts/:phone', async (req: AuthedRequest, res) => {
+  const phone = parse(phoneSchema, req.params.phone);
+  if (!phone.ok) return res.status(400).json({ error: phone.error });
+  if (phone.data === req.userPhone) return res.status(400).json({ error: 'Ese es tu propio número' });
+  const p = parse(contactSchema, req.body);
+  if (!p.ok) return res.status(400).json({ error: p.error });
+  if (!(await auto.saveContact(req.userPhone!, phone.data, p.data))) {
+    return res.status(409).json({ error: `Puedes tener hasta ${auto.MAX_CONTACTS} contactos` });
+  }
+  res.json(await autoState(req.userPhone!));
+});
+
+aiRouter.delete('/auto/contacts/:phone', async (req: AuthedRequest, res) => {
+  await auto.deleteContact(req.userPhone!, String(req.params.phone));
+  res.json(await autoState(req.userPhone!));
+});
+
+aiRouter.post('/auto/contacts/:phone/resume', async (req: AuthedRequest, res) => {
+  await auto.resume(req.userPhone!, String(req.params.phone));
+  res.json(await autoState(req.userPhone!));
+});

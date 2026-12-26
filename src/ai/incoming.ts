@@ -1,6 +1,7 @@
 /**
  * Lee el evento `messages.upsert` de Evolution y decide si es un mensaje del usuario en el chat
- * CONSIGO MISMO. Todo lo demás se descarta aquí: ni se guarda, ni se registra, ni llega a la IA.
+ * CONSIGO MISMO o de un chat individual (este solo se atiende si el contacto está en la lista de
+ * respuestas automáticas). Lo demás se descarta: ni se guarda, ni se registra, ni llega a la IA.
  */
 import { z } from 'zod';
 import { BOT_MARK } from './guard.js';
@@ -106,6 +107,38 @@ export function toSelfMessage(
     quotedUnsupported: !!quotedMessage && !quoted,
     certain: trustLid || key.addressingMode !== 'lid',
   };
+}
+
+export type ContactMessage = {
+  id: string;
+  phone: string;
+  /** Lo escribió el usuario a mano: pausa las respuestas automáticas de ese contacto. */
+  fromMe: boolean;
+  /** Vacío si es una imagen, audio, etc. sin pie. */
+  text: string;
+};
+
+/** Tipos que cuentan como «me escribió»: reacciones, votos y avisos internos no. */
+const CONTENT = [
+  'conversation', 'extendedTextMessage', 'imageMessage', 'videoMessage', 'audioMessage', 'documentMessage',
+  'documentWithCaptionMessage', 'stickerMessage', 'locationMessage', 'contactMessage', 'contactsArrayMessage',
+  'ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2',
+];
+
+/** Mensaje de un chat individual con OTRA persona. Grupos, estados y canales dan null. */
+export function toContactMessage(item: z.infer<typeof itemSchema>, ownPhone: string, now: Date): ContactMessage | null {
+  const { key } = item;
+  const phone = /^(\d{7,15})(?::\d+)?@s\.whatsapp\.net$/.exec(key.remoteJid)?.[1];
+  if (!phone || phone === ownPhone) return null;
+
+  const age = now.getTime() / 1000 - item.messageTimestamp;
+  if (!Number.isFinite(age) || Math.abs(age) > MAX_AGE_SEC) return null;
+
+  const message = obj(item.message);
+  if (!message || !CONTENT.some((k) => message[k])) return null;
+  const text = textOf(message).slice(0, MAX_TEXT_CHARS);
+  if (text.startsWith(BOT_MARK)) return null;
+  return { id: key.id, phone, fromMe: key.fromMe, text };
 }
 
 /**

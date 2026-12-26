@@ -11,7 +11,7 @@ despliega hasta que el dueño del proyecto lo indique.
 | Fase | Qué incluye | Estado |
 |---|---|---|
 | 1 | IA en el chat propio, panel, términos | Probada con WhatsApp real en local. **Falta el APK instalado, el cierre a los 30 min en vivo y desplegar** |
-| 2 | Chats individuales: no disponible, horario, contexto, pausa si respondes tú | Pendiente |
+| 2 | Chats individuales: no disponible, horario, contexto, pausa si respondes tú | Código, panel y pruebas listos. **Falta probarla con un contacto real** |
 | 3 | PDF (se suben solo desde el panel) y grupos (solo con comando) | Pendiente |
 | 4 | Gmail y Calendar por MCP, solo lectura, solo en el chat propio | Pendiente |
 
@@ -46,6 +46,41 @@ WhatsApp → Evolution → POST /webhook/evolution (red interna, secreto por ins
 | `src/ai/webhook.ts` | Registro del webhook y tareas periódicas |
 | `src/routes/ai.ts`, `src/routes/webhook.ts` | Panel y receptor |
 | `reminder-web/src/pages/AssistantPage.tsx`, `src/lib/ai.ts` | Panel web |
+
+## Fase 2: respuestas automáticas a contactos
+
+Quien escribe es un tercero, así que las reglas son más estrictas que en el chat propio.
+
+- **Solo contactos agregados en el panel** (máximo 50). A los demás se les descarta sin guardar nada.
+  Interruptor general apagado por defecto y con consentimiento propio.
+- **Dos modos:** aviso fijo (sin IA, una vez cada 4 horas por persona) o IA con la información escrita
+  para ese contacto. Horario opcional por contacto, en la zona del usuario; puede cruzar la medianoche.
+- **Si el usuario responde a mano**, ese contacto se pausa (60 minutos, configurable), se cancela lo
+  pendiente y se borra la conversación.
+- **Varios mensajes seguidos, una respuesta:** se esperan 6 segundos tras el último. Lo pendiente está en
+  memoria: si el backend se reinicia en ese momento, esos mensajes quedan sin respuesta automática.
+- **La primera respuesta de la IA dice que es automática.** Lo pone el código, no el modelo.
+- **Ante un fallo o un límite se calla:** el contacto nunca ve errores. Audios e imágenes sin texto no
+  se contestan en modo IA.
+- **Límites aparte de los del usuario:** 10 respuestas por contacto y hora, y 50 al día en total. Un
+  contacto no puede dejar al usuario sin consultas.
+- **Lo que recibe el modelo:** la información de ese contacto y la conversación con él. Nunca las
+  instrucciones personales, otros contactos, el número del usuario ni claves.
+- **Enlaces:** solo los que el usuario escribió en la información; no se repiten los del contacto.
+- **Conversación cifrada y como máximo 24 horas.**
+- **Desde el chat propio:** `/config auto on` y `/config auto off`. Los comandos de un contacto son
+  texto normal.
+- **Apagar la IA apaga también esto**, y volver a encenderla no lo reactiva.
+
+Archivos: `src/ai/auto.ts` (flujo), `autoRepo.ts` (tablas `ai_contacts` y `ai_contact_messages`),
+`schedule.ts`, `toContactMessage` en `incoming.ts`, `contactPrompt` en `prompt.ts`, y en la web
+`src/components/assistant/AutoReplies.tsx`.
+
+Límite conocido: si en un mensaje escrito a mano WhatsApp no informa el número del destinatario
+(cuentas `@lid`), la pausa no se activa. En la prueba real siempre lo informó.
+
+Prueba real pendiente: agregar a una persona de confianza en modo aviso y luego en modo IA; que
+escriba varios mensajes seguidos; responderle a mano y comprobar la pausa.
 
 ## Decisiones
 

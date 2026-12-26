@@ -18,6 +18,11 @@ export type AiSettings = {
   dailyLimit: number;
   consentVersion: string | null;
   webhookOk: boolean;
+  /** Respuestas automáticas a contactos (autoRepo.ts). */
+  autoEnabled: boolean;
+  autoConsentVersion: string | null;
+  autoPauseMinutes: number;
+  autoDailyLimit: number;
 };
 
 export const DEFAULT_SETTINGS: AiSettings = {
@@ -28,6 +33,10 @@ export const DEFAULT_SETTINGS: AiSettings = {
   dailyLimit: 100,
   consentVersion: null,
   webhookOk: false,
+  autoEnabled: false,
+  autoConsentVersion: null,
+  autoPauseMinutes: 60,
+  autoDailyLimit: 50,
 };
 
 /** Lo que se puede mostrar de una clave guardada: nunca la clave. */
@@ -46,6 +55,10 @@ export async function getSettings(userId: string): Promise<AiSettings> {
     dailyLimit: r.daily_limit,
     consentVersion: r.consent_version,
     webhookOk: r.webhook_ok,
+    autoEnabled: r.auto_enabled,
+    autoConsentVersion: r.auto_consent_version,
+    autoPauseMinutes: r.auto_pause_minutes,
+    autoDailyLimit: r.auto_daily_limit,
   };
 }
 
@@ -79,10 +92,11 @@ export async function enable(userId: string, consentVersion: string): Promise<vo
     WHERE user_id = ${userId}`;
 }
 
-/** Apagar también borra la conversación abierta. */
+/** Apagar también borra las conversaciones y apaga las respuestas automáticas. */
 export async function disable(userId: string): Promise<void> {
   await sql.begin(async (tx) => {
-    await tx`UPDATE ai_settings SET enabled = false, updated_at = now() WHERE user_id = ${userId}`;
+    await tx`UPDATE ai_settings SET enabled = false, auto_enabled = false, updated_at = now() WHERE user_id = ${userId}`;
+    await tx`DELETE FROM ai_contact_messages WHERE user_id = ${userId}`;
     await tx`DELETE FROM ai_sessions WHERE user_id = ${userId}`;
   });
 }
@@ -237,18 +251,13 @@ class LimitReached extends Error {
 }
 
 /** Cuenta una consulta ANTES de hacerla (atómico). Devuelve qué límite se alcanzó, o null si pasa. */
-export async function consumeQuota(
+export async function consume(
   userId: string,
-  limits: { hourly: number; daily: number },
-  now: Date
+  steps: { which: 'hour' | 'day'; bucket: string; limit: number }[]
 ): Promise<'hour' | 'day' | null> {
   try {
     await sql.begin(async (tx) => {
-      const steps = [
-        ['day', dayBucket(now), limits.daily],
-        ['hour', hourBucket(now), limits.hourly],
-      ] as const;
-      for (const [which, bucket, limit] of steps) {
+      for (const { which, bucket, limit } of steps) {
         const rows = await tx`
           INSERT INTO ai_usage AS a (user_id, bucket, count) VALUES (${userId}, ${bucket}, 1)
           ON CONFLICT (user_id, bucket) DO UPDATE SET count = a.count + 1 WHERE a.count < ${limit}
@@ -263,6 +272,12 @@ export async function consumeQuota(
   }
 }
 
+export const consumeQuota = (userId: string, limits: { hourly: number; daily: number }, now: Date) =>
+  consume(userId, [
+    { which: 'day', bucket: dayBucket(now), limit: limits.daily },
+    { which: 'hour', bucket: hourBucket(now), limit: limits.hourly },
+  ]);
+
 export async function getUsage(userId: string, now: Date): Promise<{ hour: number; day: number }> {
   const rows = await sql`
     SELECT bucket, count FROM ai_usage
@@ -275,4 +290,6 @@ export async function getUsage(userId: string, now: Date): Promise<{ hour: numbe
 export async function purgeOld(now: Date): Promise<void> {
   await sql`DELETE FROM ai_seen_messages WHERE created_at < ${new Date(now.getTime() - 86_400_000)}`;
   await sql`DELETE FROM ai_usage WHERE bucket < ${dayBucket(new Date(now.getTime() - 30 * 86_400_000))}`;
+  // Los contadores por contacto incluyen su número: duran lo mínimo.
+  await sql`DELETE FROM ai_usage WHERE bucket LIKE '%:%' AND bucket < ${dayBucket(new Date(now.getTime() - 86_400_000))}`;
 }

@@ -248,6 +248,46 @@ async function migrate() {
     );
   `;
 
+  // Respuestas automáticas a contactos elegidos.
+  await sql`
+    ALTER TABLE ai_settings
+      ADD COLUMN IF NOT EXISTS auto_enabled         BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS auto_consent_version TEXT,
+      ADD COLUMN IF NOT EXISTS auto_consent_at      TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS auto_pause_minutes   INT NOT NULL DEFAULT 60,
+      ADD COLUMN IF NOT EXISTS auto_daily_limit     INT NOT NULL DEFAULT 50;
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_contacts (
+      user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      phone        TEXT NOT NULL,
+      name         TEXT NOT NULL,
+      mode         TEXT NOT NULL,                   -- 'away' (texto fijo) | 'ai'
+      body         TEXT NOT NULL,                   -- el aviso, o el contexto para la IA
+      enabled      BOOLEAN NOT NULL DEFAULT true,
+      days         INT[],                           -- NULL = siempre
+      from_time    TEXT,
+      to_time      TEXT,
+      paused_until TIMESTAMPTZ,                     -- el usuario respondió a mano
+      last_away_at TIMESTAMPTZ,
+      updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, phone)
+    );
+  `;
+  // Conversación con cada contacto: cifrada y borrada al día siguiente.
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_contact_messages (
+      id          BIGSERIAL PRIMARY KEY,
+      user_id     TEXT NOT NULL,
+      phone       TEXT NOT NULL,
+      role        TEXT NOT NULL,
+      content_enc TEXT NOT NULL,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+      FOREIGN KEY (user_id, phone) REFERENCES ai_contacts (user_id, phone) ON DELETE CASCADE
+    );
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_ai_contact_messages ON ai_contact_messages (user_id, phone, id DESC);`;
+
   console.log('✅ Migración multi-usuario completada.');
 }
 

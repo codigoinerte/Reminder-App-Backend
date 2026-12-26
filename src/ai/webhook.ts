@@ -2,6 +2,7 @@
 import { config } from '../config.js';
 import * as evolution from '../evolution.js';
 import * as repo from './aiRepo.js';
+import * as auto from './autoRepo.js';
 import { closeIdle } from './pipeline.js';
 import { webhookSecretFor } from './secrets.js';
 
@@ -57,6 +58,9 @@ export function startAiJobs(): void {
     setTimeout(sync, ok ? 10 * MINUTE : MINUTE / 2).unref();
   };
   setInterval(guard('closeIdle', () => closeIdle()), MINUTE).unref();
-  setInterval(guard('purge', () => repo.purgeOld(new Date())), 60 * MINUTE).unref();
+  setInterval(guard('purge', async () => {
+    await auto.purgeOld(new Date());
+    await repo.purgeOld(new Date());
+  }), 60 * MINUTE).unref();
   void sync();
 }
